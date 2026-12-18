@@ -34,3 +34,14 @@ Yalnız mağazanın şərtləri avtomatik kataloq yoxlamasına və məlumatları
 - Məhsul səhifəsində etibarlı qiymət tapılmasa, məhsul qiymətlə birlikdə uydurulmur; növbədə buraxılmış kimi qeyd edilir.
 - Eyni məhsulun mağazalar arasında uyğunlaşdırılması hazırda normallaşdırılmış ada əsaslanır. Model/GTIN əsasında daha dəqiq uyğunlaşdırma növbəti mərhələdə genişləndiriləcək.
 - Bu inteqrasiya hələ real XAMPP mühitində sınaqdan keçirilməyib. İlk testdən əvvəl DB backup götür və scraper hesabatını yoxla.
+
+## Presentation demo catalogue
+
+The admin panel includes a **Demo kataloq** tab. After backing up the `qiymetizi` database in phpMyAdmin:
+
+1. Open `http://localhost/qiymetizi/qiymetizi_auto2-v2.php?page=admin&tab=demo`.
+2. Sign in to the admin panel.
+3. Review the warning, tick the confirmation checkbox, and click **240 demo məhsulu yarat və kataloqu əvəz et**.
+4. The generator creates 60 smartphones, 60 laptops, 60 TVs and 60 washing machines, with specifications, sample AZN prices and simulated 14-day price history.
+
+This action replaces the existing product catalogue and cascades deletion to related offers, price history and alerts. All generated records are marked as demo and shown under **Demo kataloq · real mağaza deyil**. They are not real retailer listings, stock or prices. Do not present the simulated prices as live offers.
