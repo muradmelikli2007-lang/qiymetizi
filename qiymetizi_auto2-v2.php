@@ -1293,7 +1293,7 @@ function catalog_store_config(string $slug): ?array
                 ['url' => 'https://www.bakuelectronics.az/catalog/televizorlar?page={page}', 'pages' => 6],
                 ['url' => 'https://www.bakuelectronics.az/catalog/boyuk-meiset-texnikasi/paltaryuyan-masinlar?page={page}', 'pages' => 4],
             ],
-            'why' => ''];
+            'why' => '']
     ];
     return $map[$slug] ?? null;
 }
