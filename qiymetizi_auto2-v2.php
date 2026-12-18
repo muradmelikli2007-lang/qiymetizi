@@ -516,6 +516,192 @@ function get_or_create_category(PDO $pdo, string $slug, string $name, string $ic
     return (int)$pdo->lastInsertId();
 }
 
+
+function seed_demo_catalog(PDO $pdo): int
+{
+    $categories = [
+        'phones' => [
+            'slug' => 'smartfonlar', 'name' => 'Smartfonlar', 'icon' => 'phone',
+            'models' => [
+                ['Samsung', 'Galaxy S25 Ultra'], ['Samsung', 'Galaxy S25+'], ['Samsung', 'Galaxy A56'],
+                ['Apple', 'iPhone 16 Pro Max'], ['Apple', 'iPhone 16 Pro'], ['Apple', 'iPhone 16'],
+                ['Xiaomi', '15 Ultra'], ['Xiaomi', '15'], ['Xiaomi', 'Redmi Note 14 Pro+'],
+                ['POCO', 'X7 Pro'], ['HONOR', 'Magic7 Pro'], ['HONOR', '200 Pro'],
+                ['Google', 'Pixel 9 Pro'], ['OnePlus', '13'], ['Motorola', 'Edge 50 Pro']
+            ],
+            'variants' => ['128 GB', '256 GB', '512 GB', '1 TB'],
+            'base' => 699,
+        ],
+        'laptops' => [
+            'slug' => 'noutbuklar', 'name' => 'Noutbuklar', 'icon' => 'laptop',
+            'models' => [
+                ['Apple', 'MacBook Air 13'], ['Apple', 'MacBook Pro 14'], ['ASUS', 'Zenbook 14 OLED'],
+                ['ASUS', 'Vivobook 15'], ['ASUS', 'ROG Zephyrus G14'], ['Lenovo', 'IdeaPad Slim 5'],
+                ['Lenovo', 'ThinkPad E14'], ['Lenovo', 'Legion 5'], ['HP', 'Pavilion 15'],
+                ['HP', 'Victus 16'], ['Acer', 'Swift Go 14'], ['Acer', 'Nitro V 15'],
+                ['Dell', 'Inspiron 15'], ['MSI', 'Thin 15'], ['Huawei', 'MateBook D 16']
+            ],
+            'variants' => ['16 GB RAM / 512 GB SSD', '16 GB RAM / 1 TB SSD', '32 GB RAM / 1 TB SSD', '32 GB RAM / 2 TB SSD'],
+            'base' => 1199,
+        ],
+        'tvs' => [
+            'slug' => 'televizorlar', 'name' => 'Televizorlar', 'icon' => 'tv',
+            'models' => [
+                ['Samsung', 'Crystal UHD'], ['Samsung', 'Neo QLED'], ['Samsung', 'OLED S90'],
+                ['LG', 'UHD AI'], ['LG', 'QNED'], ['LG', 'OLED C4'],
+                ['Sony', 'Bravia 3'], ['Sony', 'Bravia XR'], ['TCL', 'C655 QLED'],
+                ['TCL', 'C755 Mini LED'], ['Hisense', 'A6N UHD'], ['Hisense', 'U7N Mini LED'],
+                ['Philips', 'The One'], ['Xiaomi', 'TV A Pro'], ['Panasonic', '4K Smart TV']
+            ],
+            'variants' => ['43 düym', '50 düym', '55 düym', '65 düym'],
+            'base' => 649,
+        ],
+        'washers' => [
+            'slug' => 'paltaryuyan-masinlar', 'name' => 'Paltaryuyan maşınlar', 'icon' => 'washing-machine',
+            'models' => [
+                ['Samsung', 'EcoBubble'], ['Samsung', 'AI Control'], ['LG', 'Steam'],
+                ['LG', 'Direct Drive'], ['Bosch', 'Serie 4'], ['Bosch', 'Serie 6'],
+                ['Beko', 'SteamCure'], ['Beko', 'ProSmart Inverter'], ['Electrolux', 'PerfectCare'],
+                ['Whirlpool', 'FreshCare'], ['Haier', 'I-Pro Series 5'], ['Indesit', 'Innex'],
+                ['Candy', 'Smart Pro'], ['Hisense', 'PureJet'], ['Midea', 'HealthGuard']
+            ],
+            'variants' => ['7 kq', '8 kq', '9 kq', '10 kq'],
+            'base' => 599,
+        ],
+    ];
+
+    $pdo->beginTransaction();
+    try {
+        // This demo reset intentionally replaces the entire existing product catalogue.
+        // Related offers, history and alerts are removed by the schema's cascading foreign keys.
+        $pdo->exec('DELETE FROM products');
+        $pdo->exec('DELETE FROM brands');
+        $pdo->exec('DELETE FROM categories');
+
+        $pdo->exec("INSERT INTO stores (slug, name, base_url, color)
+            VALUES ('demo-kataloq', 'Demo kataloq · real mağaza deyil', 'http://localhost', '#7657D6')
+            ON DUPLICATE KEY UPDATE name = VALUES(name), color = VALUES(color)");
+        $storeId = (int)$pdo->query("SELECT id FROM stores WHERE slug = 'demo-kataloq'")->fetchColumn();
+
+        $insertProduct = $pdo->prepare('INSERT INTO products
+            (title, slug, brand_id, category_id, image_url, specs_json, description, is_demo)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 1)');
+        $insertOffer = $pdo->prepare('INSERT INTO store_offers
+            (product_id, store_id, sku, title, price, old_price, url, image_url, in_stock)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)');
+        $insertHistory = $pdo->prepare('INSERT INTO price_history (offer_id, price, old_price, recorded_at) VALUES (?, ?, ?, ?)');
+
+        $created = 0;
+        foreach ($categories as $type => $cfg) {
+            $categoryId = get_or_create_category($pdo, $cfg['slug'], $cfg['name'], $cfg['icon']);
+            foreach ($cfg['models'] as $modelIndex => $model) {
+                for ($variantIndex = 0; $variantIndex < 4; $variantIndex++) {
+                    $n = ($modelIndex * 4) + $variantIndex + 1;
+                    $brand = $model[0];
+                    $variant = $cfg['variants'][$variantIndex];
+                    $title = $brand . ' ' . $model[1] . ' · ' . $variant;
+                    $brandId = get_or_create_brand($pdo, $brand);
+                    $factor = 1 + (($modelIndex % 7) * 0.055) + ($variantIndex * 0.075);
+                    $price = round($cfg['base'] * $factor, 2);
+
+                    if ($type === 'phones') {
+                        $ram = [8, 12, 12, 16][$variantIndex];
+                        $specs = [
+                            'Ekran' => ($modelIndex % 3 === 0 ? '6.8 düym AMOLED' : '6.7 düym OLED'),
+                            'Prosessor' => ['Snapdragon 8 Elite', 'Dimensity 9400', 'A18 Pro', 'Tensor G4'][$modelIndex % 4],
+                            'RAM' => $ram . ' GB', 'Daxili yaddaş' => $variant,
+                            'Əsas kamera' => [50, 108, 200, 48][$modelIndex % 4] . ' MP',
+                            'Batareya' => [4500, 5000, 5200, 5500][$modelIndex % 4] . ' mAh',
+                            'Şarj' => [45, 67, 80, 100][$variantIndex] . ' W',
+                            'Əməliyyat sistemi' => 'Android / iOS · demo konfiqurasiya',
+                            'Şəbəkə' => '5G, Wi‑Fi 6E, Bluetooth 5.x',
+                            'Zəmanət' => '12 ay (demo məlumatı)',
+                        ];
+                    } elseif ($type === 'laptops') {
+                        $specs = [
+                            'Ekran' => [14, 14, 15.6, 16][$modelIndex % 4] . ' düym IPS / OLED',
+                            'Prosessor' => ['Intel Core Ultra 7', 'AMD Ryzen 7', 'Apple M3', 'Intel Core i7'][$modelIndex % 4],
+                            'RAM' => $variant,
+                            'Qrafika' => ($modelIndex % 3 === 0 ? 'NVIDIA GeForce RTX 4060' : 'İnteqrasiya olunmuş qrafika'),
+                            'Yaddaş' => 'NVMe SSD',
+                            'Batareya' => [50, 60, 70, 80][$variantIndex] . ' Wh',
+                            'Əməliyyat sistemi' => 'Windows 11 / macOS · demo',
+                            'Çəki' => [1.25, 1.45, 1.75, 2.1][$modelIndex % 4] . ' kq',
+                            'Zəmanət' => '12 ay (demo məlumatı)',
+                        ];
+                    } elseif ($type === 'tvs') {
+                        $specs = [
+                            'Ekran ölçüsü' => $variant,
+                            'Panel' => ['QLED', 'OLED', 'Mini LED', 'LED'][$modelIndex % 4],
+                            'İcazə' => '4K UHD (3840 × 2160)',
+                            'Yenilənmə tezliyi' => [60, 60, 120, 144][$variantIndex] . ' Hz',
+                            'HDR' => 'HDR10+, Dolby Vision (modeldən asılıdır)',
+                            'Smart TV' => ['Tizen', 'webOS', 'Google TV', 'VIDAA'][$modelIndex % 4],
+                            'HDMI' => '3 × HDMI, eARC',
+                            'Səs' => [20, 30, 40, 50][$variantIndex] . ' W',
+                            'Zəmanət' => '12 ay (demo məlumatı)',
+                        ];
+                    } else {
+                        $specs = [
+                            'Tutum' => $variant,
+                            'Maksimum sıxma' => [1000, 1200, 1400, 1600][$variantIndex] . ' dövr/dəq',
+                            'Enerji sinfi' => ['A', 'A', 'A++', 'A+++'][$variantIndex],
+                            'Mühərrik' => ($modelIndex % 2 === 0 ? 'Inverter Direct Drive' : 'Inverter'),
+                            'Proqram sayı' => [12, 14, 15, 16][$variantIndex],
+                            'Buxar funksiyası' => ($variantIndex >= 2 ? 'Var' : 'Modeldən asılıdır'),
+                            'Səs səviyyəsi' => [76, 74, 72, 70][$variantIndex] . ' dB',
+                            'Ölçülər' => '85 × 60 × 55 sm (təxmini)',
+                            'Zəmanət' => '12 ay (demo məlumatı)',
+                        ];
+                    }
+
+                    // A few clearly simulated discount scenarios make the detector and chart demonstrable.
+                    $scenario = $n % 4;
+                    $oldPrice = null;
+                    if ($scenario === 0) {
+                        $oldPrice = round($price * 1.25, 2); // simulated inflated reference price
+                    } elseif ($scenario === 1) {
+                        $oldPrice = round($price * 1.12, 2); // simulated genuine reduction in the sample history
+                        $price = round($price * 0.90, 2);
+                    }
+
+                    $baseSlug = slugify($title);
+                    $slug = $baseSlug . '-demo-' . strtolower($type) . '-' . $n;
+                    $description = 'Qiymətİzi təqdimat kataloqu üçün yaradılmış nümunə məhsuldur. Ad, texniki göstəricilər, qiymət və tarixçə simulyasiyadır; real mağaza təklifi deyil.';
+                    $insertProduct->execute([$title, $slug, $brandId, $categoryId, '', json_encode($specs, JSON_UNESCAPED_UNICODE), $description]);
+                    $productId = (int)$pdo->lastInsertId();
+
+                    $sku = 'DEMO-' . strtoupper(substr($type, 0, 3)) . '-' . str_pad((string)$n, 3, '0', STR_PAD_LEFT);
+                    $insertOffer->execute([$productId, $storeId, $sku, $title, $price, $oldPrice, '', '']);
+                    $offerId = (int)$pdo->lastInsertId();
+
+                    for ($day = 13; $day >= 0; $day--) {
+                        if ($scenario === 1 && $day > 0) {
+                            $historyPrice = round($price / 0.90, 2);
+                        } elseif ($scenario === 0) {
+                            $historyPrice = round($price * (1 + ((($day % 3) - 1) * 0.003)), 2);
+                        } else {
+                            $historyPrice = $price;
+                        }
+                        $recordedAt = date('Y-m-d H:i:s', time() - ($day * 86400));
+                        $insertHistory->execute([$offerId, $historyPrice, $oldPrice, $recordedAt]);
+                    }
+                    $created++;
+                }
+            }
+        }
+
+        set_setting($pdo, 'demo_catalog_seeded_at', date('Y-m-d H:i:s'));
+        $pdo->commit();
+        invalidate_deal_cache($pdo);
+        return $created;
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
+}
+
+
 function get_store_map(PDO $pdo): array
 {
     $rows = $pdo->query('SELECT * FROM stores ORDER BY id ASC')->fetchAll();
@@ -1963,6 +2149,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect_to('?page=admin');
     }
 
+    if ($postAction === 'seed_demo_catalog') {
+        if (empty($_POST['confirm_replace_catalog'])) {
+            flash('error', 'Kataloqu əvəz etmək üçün təsdiq qutusunu işarələ.');
+        } else {
+            try {
+                $demoCount = seed_demo_catalog($pdo);
+                flash('success', $demoCount . ' demo məhsul əlavə edildi (4 kateqoriya × 60). Əvvəlki məhsullar, təkliflər və qiymət tarixçəsi əvəz olundu.');
+            } catch (Throwable $e) {
+                flash('error', 'Demo kataloq yaradıla bilmədi: ' . $e->getMessage());
+            }
+        }
+        redirect_to('?page=admin&tab=demo');
+    }
+
     if ($postAction === 'sync_catalog') {
         $storeSlug = normalize_store_slug((string)($_POST['sync_store'] ?? ''));
         // This opt-in confirms the site owner has checked the store's terms and has permission to reuse catalogue data.
@@ -2443,6 +2643,19 @@ $flashes = pop_flashes();
 
         /* Product Grid */
         .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 19px; }
+        .demo-notice{display:flex;align-items:center;gap:12px;padding:13px 16px;margin:0 0 20px;border:1px solid #ded5ff;background:linear-gradient(100deg,#f5f1ff,#fbfaff);border-radius:14px;color:#51427b;font-size:13px;line-height:1.55}
+        .demo-notice strong,.demo-badge{flex:0 0 auto;background:#e9e1ff;color:#6545b7;border-radius:999px;padding:5px 9px;font-size:10px;font-weight:850;letter-spacing:.06em}
+        .demo-badge{background:#f0ebff;color:#6844c6}
+        .hero-panel{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(220px,.7fr);gap:24px;align-items:center;padding:34px 38px;margin:0 0 24px;border-radius:24px;overflow:hidden;background:radial-gradient(circle at 85% 20%,rgba(39,190,151,.32),transparent 24rem),linear-gradient(120deg,#10283a,#123d49 58%,#0b6656);color:#fff;box-shadow:0 18px 42px rgba(15,48,62,.15)}
+        .hero-panel .page-title{color:#fff;margin:8px 0 10px;max-width:760px}
+        .hero-panel .page-sub{color:rgba(255,255,255,.72);margin:0;max-width:700px}
+        .hero-eyebrow{font-size:10px;font-weight:850;letter-spacing:.16em;color:#8ce2c4}
+        .hero-pills{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+        .hero-pills span{font-size:11px;color:#e2f5ee;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);border-radius:999px;padding:7px 10px}
+        .hero-side{border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.08);backdrop-filter:blur(10px);border-radius:18px;padding:20px}
+        .hero-side .big{font-size:35px;line-height:1;font-weight:850;letter-spacing:-.06em}
+        .hero-side .small{font-size:12px;color:rgba(255,255,255,.68);margin-top:8px}
+        .hero-side .rule{height:1px;background:rgba(255,255,255,.15);margin:16px 0}
         .prod-card {
             background: #fff; border: 1px solid #e5eaf1; border-radius: 19px;
             overflow: hidden; display: flex; flex-direction: column;
@@ -2542,6 +2755,9 @@ $flashes = pop_flashes();
         .check-line input { width: auto; min-height: auto; }
 
         @media (max-width: 1024px) {
+            .hero-panel{grid-template-columns:1fr;padding:28px}
+            .hero-side{max-width:360px}
+
             .container { padding-left: 22px; padding-right: 22px; }
             .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
             .filter-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -2552,6 +2768,9 @@ $flashes = pop_flashes();
             .stats-row-3 { grid-template-columns: repeat(3, 1fr); }
         }
         @media (max-width: 680px) {
+            .hero-panel{padding:22px;border-radius:18px;gap:18px}
+            .demo-notice{align-items:flex-start;flex-direction:column;gap:8px}
+
             .container { padding-left: 16px; padding-right: 16px; }
             .topbar-inner { align-items: flex-start; gap: 10px; }
             .brand { font-size: 19px; }
@@ -2611,8 +2830,25 @@ $flashes = pop_flashes();
     $filtered   = $allProducts; // süzgəc, sıralama və səhifələmə artıq SQL-də edilib
     $totalPages = max(1, (int)ceil($homeTotal / $perPage));
 ?>
-    <h1 class="page-title">Azərbaycan elektronika qiymət müqayisəsi</h1>
-    <p class="page-sub">Kontakt Home, İrşad, Bytelecom, Soliton və Baku Electronics üzrə qiymət tarixçəsi və avtomatik saxta endirim analizi.</p>
+    <section class="hero-panel">
+        <div>
+            <div class="hero-eyebrow">SMART SHOPPING · QİYMƏT ANALİTİKASI</div>
+            <h1 class="page-title">Alış-verişdən əvvəl qiyməti yoxla.</h1>
+            <p class="page-sub">Elektronika məhsullarını müqayisə et, qiymət dəyişimini izlə və elan olunan endirimin tarixçə ilə uyğunluğunu araşdır.</p>
+            <div class="hero-pills"><span>Qiymət müqayisəsi</span><span>Tarixçə qrafiki</span><span>Endirim analizi</span></div>
+        </div>
+        <div class="hero-side">
+            <div class="big num"><?= number_format($statTotalProducts, 0, ',', '.') ?></div>
+            <div class="small">kataloqda izlənən məhsul</div>
+            <div class="rule"></div>
+            <div style="font-size:13px;font-weight:750;">Daha məlumatlı seçim</div>
+            <div class="small">Məhsul, qiymət və tarixçə bir yerdə.</div>
+        </div>
+    </section>
+
+    <?php if ($statTotalProducts > 0 && (int)$pdo->query('SELECT COUNT(*) FROM products WHERE is_demo = 1')->fetchColumn() > 0): ?>
+        <div class="demo-notice"><strong>DEMO KATALOQ</strong><span>Bu səhifədəki məhsul adları, qiymətlər, endirimlər və tarixçələr təqdimat məqsədilə simulyasiya olunub. Real mağaza qiyməti deyil.</span></div>
+    <?php endif; ?>
 
     <div class="stats-row">
         <div class="stat-box">
@@ -2692,6 +2928,7 @@ $flashes = pop_flashes();
                              alt="<?= e($p['title']) ?>" loading="lazy">
                         <div class="thumb-badges">
                             <span class="badge badge-muted"><?= (int)$p['store_count'] ?> mağaza</span>
+                            <?php if (!empty($p['is_demo'])): ?><span class="badge demo-badge">DEMO</span><?php endif; ?>
                             <?php if ($p['has_real']): ?>
                                 <span class="badge badge-green">Real endirim</span>
                             <?php elseif ($p['has_fake']): ?>
@@ -3373,7 +3610,7 @@ $flashes = pop_flashes();
         </div>
     <?php else:
         $tab = (string)($_GET['tab'] ?? 'csv');
-        if (!in_array($tab, ['csv', 'scraper', 'products', 'alerts'], true)) {
+        if (!in_array($tab, ['csv', 'scraper', 'products', 'alerts', 'demo'], true)) {
             $tab = 'csv';
         }
         $lastCsv = $_SESSION['last_csv_report'] ?? null;
@@ -3382,7 +3619,7 @@ $flashes = pop_flashes();
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
             <div>
                 <h1 class="page-title" style="margin-bottom:2px;">Admin İdarəetmə Paneli</h1>
-                <p style="margin:0;color:var(--muted);font-size:13.5px;">CSV idxalı, robots.txt uyğun skreyper, məhsul bağlama və qiymət alarmları.</p>
+                <p style="margin:0;color:var(--muted);font-size:13.5px;">Kataloq, demo məlumatlar, CSV idxalı, qiymət skreyperi və məhsul idarəetməsi.</p>
             </div>
             <div style="display:flex;gap:8px;">
                 <a href="?action=export_csv" class="btn btn-sm"><?= icon_svg('download', 14) ?> CSV Export</a>
@@ -3395,9 +3632,40 @@ $flashes = pop_flashes();
             <a href="?page=admin&tab=scraper" class="<?= $tab === 'scraper' ? 'active' : '' ?>">Canlı Skreyper</a>
             <a href="?page=admin&tab=products" class="<?= $tab === 'products' ? 'active' : '' ?>">Məhsullar & Bağlama</a>
             <a href="?page=admin&tab=alerts" class="<?= $tab === 'alerts' ? 'active' : '' ?>">Alarmlar & Jurnallar</a>
+            <a href="?page=admin&tab=demo" class="<?= $tab === 'demo' ? 'active' : '' ?>">Demo kataloq</a>
         </div>
 
-        <?php if ($tab === 'csv'): ?>
+        <?php if ($tab === 'demo'): ?>
+            <div class="card" style="max-width:850px;">
+                <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+                    <span class="badge" style="background:#f0ebff;color:#6844c6;">DEMO MODE</span>
+                    <span style="font-size:12px;color:var(--muted);">Təqdimat kataloqu</span>
+                </div>
+                <h2 style="margin:0 0 10px;font-size:22px;">240 məhsullu demo kataloq yarat</h2>
+                <p style="color:var(--muted);line-height:1.7;margin:0 0 18px;">
+                    Hər kateqoriyada 60 məhsul yaradılır. Məhsul kartları texniki göstəricilər, AZN qiymətləri, endirim ssenariləri və 14 günlük nümunə qiymət tarixçəsi ilə doldurulur.
+                    Bütün təkliflər ayrıca “Demo kataloq · real mağaza deyil” mənbəyində göstərilir.
+                </p>
+                <div class="stats-row" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:20px;">
+                    <div class="stat-box"><div class="k">Smartfon</div><div class="v num">60</div></div>
+                    <div class="stat-box"><div class="k">Noutbuk</div><div class="v num">60</div></div>
+                    <div class="stat-box"><div class="k">Televizor</div><div class="v num">60</div></div>
+                    <div class="stat-box"><div class="k">Paltaryuyan</div><div class="v num">60</div></div>
+                </div>
+                <div style="background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:12px;padding:14px;font-size:13px;line-height:1.65;margin-bottom:18px;">
+                    <strong>Vacib:</strong> Bu əməliyyat mövcud 115 real/idxal edilmiş məhsulu, bütün mağaza təkliflərini, qiymət tarixçəsini və məhsul alarmlarını siləcək. Sonra onları 240 demo məhsulla əvəz edəcək. Əvvəlcə phpMyAdmin-dən bazanın ehtiyat nüsxəsini götür.
+                </div>
+                <form method="post" onsubmit="return confirm('Bütün mövcud məhsullar və qiymət tarixçəsi silinib 240 demo məhsulla əvəz edilsin?');" style="display:flex;flex-direction:column;gap:14px;">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                    <input type="hidden" name="form_action" value="seed_demo_catalog">
+                    <label class="check-line" style="align-items:flex-start;">
+                        <input type="checkbox" name="confirm_replace_catalog" value="1" required>
+                        Bütün mövcud məhsulların silinəcəyini və yeni kataloqun yalnız demo məlumatlardan ibarət olacağını başa düşürəm.
+                    </label>
+                    <button type="submit" class="btn btn-primary">240 demo məhsulu yarat və kataloqu əvəz et</button>
+                </form>
+            </div>
+        <?php elseif ($tab === 'csv'): ?>
             <div class="two-col">
                 <div class="card">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;">
