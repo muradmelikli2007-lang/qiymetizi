@@ -7,7 +7,7 @@
  * 1. Bu faylı C:\xampp\htdocs\qiymetizi.php (və ya C:\xampp\htdocs\qiymetizi\index.php) kimi yerləşdir.
  * 2. XAMPP Control Panel-də Apache və MySQL yanında Start bas.
  * 3. Brauzerdə aç: http://localhost/qiymetizi.php  (və ya http://localhost/qiymetizi/)
- * Baza (`qiymetizi`), bütün cədvəllər və 35 günlük demo tarixçə İLK AÇILIŞDA AVTOMATİK yaradılır!
+ * Baza (`qiymetizi`) və cədvəllər ilk açılışda avtomatik yaradılır; məhsullar yalnız real mənbələrdən idxal edilir.
  * Admin giriş: istifadəçi = admin | şifrə = admin123
  */
 
@@ -480,11 +480,9 @@ function init_db(): PDO
         $stStore->execute($row);
     }
 
-    // Auto-seed demo data ONLY once on fresh installation
-    if (get_setting($pdo, 'seeded', '0') === '0') {
-        seed_demo_data($pdo);
-        set_setting($pdo, 'seeded', '1');
-    }
+    // Demo catalogue records are intentionally preserved between requests.
+    // The admin-only demo reset action explicitly replaces the catalogue when requested.
+    set_setting($pdo, 'seeded', '1');
 
     return $pdo;
 }
@@ -517,6 +515,210 @@ function get_or_create_category(PDO $pdo, string $slug, string $name, string $ic
     return (int)$pdo->lastInsertId();
 }
 
+
+function seed_demo_catalog(PDO $pdo): int
+{
+    $categories = [
+        'phones' => [
+            'slug' => 'smartfonlar', 'name' => 'Smartfonlar', 'icon' => 'phone',
+            'models' => [
+                ['Samsung', 'Galaxy S25 Ultra'], ['Samsung', 'Galaxy S25+'], ['Samsung', 'Galaxy A56'],
+                ['Apple', 'iPhone 16 Pro Max'], ['Apple', 'iPhone 16 Pro'], ['Apple', 'iPhone 16'],
+                ['Xiaomi', '15 Ultra'], ['Xiaomi', '15'], ['Xiaomi', 'Redmi Note 14 Pro+'],
+                ['POCO', 'X7 Pro'], ['HONOR', 'Magic7 Pro'], ['HONOR', '200 Pro'],
+                ['Google', 'Pixel 9 Pro'], ['OnePlus', '13'], ['Motorola', 'Edge 50 Pro']
+            ],
+            'variants' => ['128 GB', '256 GB', '512 GB', '1 TB'],
+            'base' => 699,
+        ],
+        'laptops' => [
+            'slug' => 'noutbuklar', 'name' => 'Noutbuklar', 'icon' => 'laptop',
+            'models' => [
+                ['Apple', 'MacBook Air 13'], ['Apple', 'MacBook Pro 14'], ['ASUS', 'Zenbook 14 OLED'],
+                ['ASUS', 'Vivobook 15'], ['ASUS', 'ROG Zephyrus G14'], ['Lenovo', 'IdeaPad Slim 5'],
+                ['Lenovo', 'ThinkPad E14'], ['Lenovo', 'Legion 5'], ['HP', 'Pavilion 15'],
+                ['HP', 'Victus 16'], ['Acer', 'Swift Go 14'], ['Acer', 'Nitro V 15'],
+                ['Dell', 'Inspiron 15'], ['MSI', 'Thin 15'], ['Huawei', 'MateBook D 16']
+            ],
+            'variants' => ['16 GB RAM / 512 GB SSD', '16 GB RAM / 1 TB SSD', '32 GB RAM / 1 TB SSD', '32 GB RAM / 2 TB SSD'],
+            'base' => 1199,
+        ],
+        'tvs' => [
+            'slug' => 'televizorlar', 'name' => 'Televizorlar', 'icon' => 'tv',
+            'models' => [
+                ['Samsung', 'Crystal UHD'], ['Samsung', 'Neo QLED'], ['Samsung', 'OLED S90'],
+                ['LG', 'UHD AI'], ['LG', 'QNED'], ['LG', 'OLED C4'],
+                ['Sony', 'Bravia 3'], ['Sony', 'Bravia XR'], ['TCL', 'C655 QLED'],
+                ['TCL', 'C755 Mini LED'], ['Hisense', 'A6N UHD'], ['Hisense', 'U7N Mini LED'],
+                ['Philips', 'The One'], ['Xiaomi', 'TV A Pro'], ['Panasonic', '4K Smart TV']
+            ],
+            'variants' => ['43 düym', '50 düym', '55 düym', '65 düym'],
+            'base' => 649,
+        ],
+        'washers' => [
+            'slug' => 'paltaryuyan-masinlar', 'name' => 'Paltaryuyan maşınlar', 'icon' => 'washing-machine',
+            'models' => [
+                ['Samsung', 'EcoBubble'], ['Samsung', 'AI Control'], ['LG', 'Steam'],
+                ['LG', 'Direct Drive'], ['Bosch', 'Serie 4'], ['Bosch', 'Serie 6'],
+                ['Beko', 'SteamCure'], ['Beko', 'ProSmart Inverter'], ['Electrolux', 'PerfectCare'],
+                ['Whirlpool', 'FreshCare'], ['Haier', 'I-Pro Series 5'], ['Indesit', 'Innex'],
+                ['Candy', 'Smart Pro'], ['Hisense', 'PureJet'], ['Midea', 'HealthGuard']
+            ],
+            'variants' => ['7 kq', '8 kq', '9 kq', '10 kq'],
+            'base' => 599,
+        ],
+    ];
+
+    $pdo->beginTransaction();
+    try {
+        // This demo reset intentionally replaces the entire existing product catalogue.
+        // Related offers, history and alerts are removed by the schema's cascading foreign keys.
+        $pdo->exec('DELETE FROM products');
+        $pdo->exec('DELETE FROM brands');
+        $pdo->exec('DELETE FROM categories');
+
+        $demoStores = [
+            ['demo-kataloq-a', 'Demo mağaza A · real deyil', '#7657D6'],
+            ['demo-kataloq-b', 'Demo mağaza B · real deyil', '#0E9F86'],
+            ['demo-kataloq-c', 'Demo mağaza C · real deyil', '#D97736'],
+        ];
+        $storeIds = [];
+        $storeUpsert = $pdo->prepare("INSERT INTO stores (slug, name, base_url, color) VALUES (?, ?, 'http://localhost', ?)
+            ON DUPLICATE KEY UPDATE name = VALUES(name), color = VALUES(color)");
+        foreach ($demoStores as $demoStore) {
+            $storeUpsert->execute($demoStore);
+            $findStore = $pdo->prepare('SELECT id FROM stores WHERE slug = ? LIMIT 1');
+            $findStore->execute([$demoStore[0]]);
+            $storeIds[] = (int)$findStore->fetchColumn();
+        }
+
+        $insertProduct = $pdo->prepare('INSERT INTO products
+            (title, slug, brand_id, category_id, image_url, specs_json, description, is_demo)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 1)');
+        $insertOffer = $pdo->prepare('INSERT INTO store_offers
+            (product_id, store_id, sku, title, price, old_price, url, image_url, in_stock)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)');
+        $insertHistory = $pdo->prepare('INSERT INTO price_history (offer_id, price, old_price, recorded_at) VALUES (?, ?, ?, ?)');
+
+        $created = 0;
+        foreach ($categories as $type => $cfg) {
+            $categoryId = get_or_create_category($pdo, $cfg['slug'], $cfg['name'], $cfg['icon']);
+            foreach ($cfg['models'] as $modelIndex => $model) {
+                for ($variantIndex = 0; $variantIndex < 4; $variantIndex++) {
+                    $n = ($modelIndex * 4) + $variantIndex + 1;
+                    $brand = $model[0];
+                    $variant = $cfg['variants'][$variantIndex];
+                    $title = $brand . ' ' . $model[1] . ' · ' . $variant;
+                    $brandId = get_or_create_brand($pdo, $brand);
+                    $factor = 1 + (($modelIndex % 7) * 0.055) + ($variantIndex * 0.075);
+                    $price = round($cfg['base'] * $factor, 2);
+
+                    if ($type === 'phones') {
+                        $ram = [8, 12, 12, 16][$variantIndex];
+                        $specs = [
+                            'Ekran' => ($modelIndex % 3 === 0 ? '6.8 düym AMOLED' : '6.7 düym OLED'),
+                            'Prosessor' => ['Snapdragon 8 Elite', 'Dimensity 9400', 'A18 Pro', 'Tensor G4'][$modelIndex % 4],
+                            'RAM' => $ram . ' GB', 'Daxili yaddaş' => $variant,
+                            'Əsas kamera' => [50, 108, 200, 48][$modelIndex % 4] . ' MP',
+                            'Batareya' => [4500, 5000, 5200, 5500][$modelIndex % 4] . ' mAh',
+                            'Şarj' => [45, 67, 80, 100][$variantIndex] . ' W',
+                            'Əməliyyat sistemi' => 'Android / iOS · demo konfiqurasiya',
+                            'Şəbəkə' => '5G, Wi‑Fi 6E, Bluetooth 5.x',
+                            'Zəmanət' => '12 ay (demo məlumatı)',
+                        ];
+                    } elseif ($type === 'laptops') {
+                        $specs = [
+                            'Ekran' => [14, 14, 15.6, 16][$modelIndex % 4] . ' düym IPS / OLED',
+                            'Prosessor' => ['Intel Core Ultra 7', 'AMD Ryzen 7', 'Apple M3', 'Intel Core i7'][$modelIndex % 4],
+                            'RAM' => $variant,
+                            'Qrafika' => ($modelIndex % 3 === 0 ? 'NVIDIA GeForce RTX 4060' : 'İnteqrasiya olunmuş qrafika'),
+                            'Yaddaş' => 'NVMe SSD',
+                            'Batareya' => [50, 60, 70, 80][$variantIndex] . ' Wh',
+                            'Əməliyyat sistemi' => 'Windows 11 / macOS · demo',
+                            'Çəki' => [1.25, 1.45, 1.75, 2.1][$modelIndex % 4] . ' kq',
+                            'Zəmanət' => '12 ay (demo məlumatı)',
+                        ];
+                    } elseif ($type === 'tvs') {
+                        $specs = [
+                            'Ekran ölçüsü' => $variant,
+                            'Panel' => ['QLED', 'OLED', 'Mini LED', 'LED'][$modelIndex % 4],
+                            'İcazə' => '4K UHD (3840 × 2160)',
+                            'Yenilənmə tezliyi' => [60, 60, 120, 144][$variantIndex] . ' Hz',
+                            'HDR' => 'HDR10+, Dolby Vision (modeldən asılıdır)',
+                            'Smart TV' => ['Tizen', 'webOS', 'Google TV', 'VIDAA'][$modelIndex % 4],
+                            'HDMI' => '3 × HDMI, eARC',
+                            'Səs' => [20, 30, 40, 50][$variantIndex] . ' W',
+                            'Zəmanət' => '12 ay (demo məlumatı)',
+                        ];
+                    } else {
+                        $specs = [
+                            'Tutum' => $variant,
+                            'Maksimum sıxma' => [1000, 1200, 1400, 1600][$variantIndex] . ' dövr/dəq',
+                            'Enerji sinfi' => ['A', 'A', 'A++', 'A+++'][$variantIndex],
+                            'Mühərrik' => ($modelIndex % 2 === 0 ? 'Inverter Direct Drive' : 'Inverter'),
+                            'Proqram sayı' => [12, 14, 15, 16][$variantIndex],
+                            'Buxar funksiyası' => ($variantIndex >= 2 ? 'Var' : 'Modeldən asılıdır'),
+                            'Səs səviyyəsi' => [76, 74, 72, 70][$variantIndex] . ' dB',
+                            'Ölçülər' => '85 × 60 × 55 sm (təxmini)',
+                            'Zəmanət' => '12 ay (demo məlumatı)',
+                        ];
+                    }
+
+                    // A few clearly simulated discount scenarios make the detector and chart demonstrable.
+                    $scenario = $n % 4;
+                    $oldPrice = null;
+                    if ($scenario === 0) {
+                        $oldPrice = round($price * 1.25, 2); // simulated inflated reference price
+                    } elseif ($scenario === 1) {
+                        $oldPrice = round($price * 1.12, 2); // simulated genuine reduction in the sample history
+                        $price = round($price * 0.90, 2);
+                    }
+
+                    $baseSlug = slugify($title);
+                    $slug = $baseSlug . '-demo-' . strtolower($type) . '-' . $n;
+                    $description = 'Qiymətİzi təqdimat kataloqu üçün yaradılmış nümunə məhsuldur. Ad, texniki göstəricilər, qiymət və tarixçə simulyasiyadır; real mağaza təklifi deyil.';
+                    $insertProduct->execute([$title, $slug, $brandId, $categoryId, '', json_encode($specs, JSON_UNESCAPED_UNICODE), $description]);
+                    $productId = (int)$pdo->lastInsertId();
+
+                    $storePriceFactors = [0.98, 1.00, 1.035];
+                    foreach ($storeIds as $storeIndex => $demoStoreId) {
+                        $offerPrice = round($price * $storePriceFactors[$storeIndex], 2);
+                        $offerOldPrice = $oldPrice !== null
+                            ? round($offerPrice * ($scenario === 1 ? 1.12 : 1.25), 2)
+                            : null;
+                        $storeLetter = chr(65 + $storeIndex);
+                        $sku = 'DEMO-' . strtoupper(substr($type, 0, 3)) . '-' . str_pad((string)$n, 3, '0', STR_PAD_LEFT) . '-' . $storeLetter;
+                        $insertOffer->execute([$productId, $demoStoreId, $sku, $title, $offerPrice, $offerOldPrice, '', '']);
+                        $offerId = (int)$pdo->lastInsertId();
+
+                        for ($day = 13; $day >= 0; $day--) {
+                            if ($scenario === 1 && $day > 0) {
+                                $historyPrice = round($offerPrice / 0.90, 2);
+                            } elseif ($scenario === 0) {
+                                $historyPrice = round($offerPrice * (1 + ((($day % 3) - 1) * 0.003)), 2);
+                            } else {
+                                $historyPrice = $offerPrice;
+                            }
+                            $recordedAt = date('Y-m-d H:i:s', time() - ($day * 86400));
+                            $insertHistory->execute([$offerId, $historyPrice, $offerOldPrice, $recordedAt]);
+                        }
+                    }
+                    $created++;
+                }
+            }
+        }
+
+        set_setting($pdo, 'demo_catalog_seeded_at', date('Y-m-d H:i:s'));
+        $pdo->commit();
+        invalidate_deal_cache($pdo);
+        return $created;
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
+}
+
+
 function get_store_map(PDO $pdo): array
 {
     $rows = $pdo->query('SELECT * FROM stores ORDER BY id ASC')->fetchAll();
@@ -527,386 +729,99 @@ function get_store_map(PDO $pdo): array
     return $map;
 }
 
-function seed_demo_data(PDO $pdo): void
-{
-    $storeMap = get_store_map($pdo);
-
-    $demoProducts = [
-        [
-            'title' => 'Apple iPhone 17 256GB',
-            'brand' => 'Apple',
-            'cat'   => ['smartfonlar', 'Smartfonlar', 'phone'],
-            'specs' => ['Ekran' => '6.3" OLED 120Hz', 'RAM' => '8 GB', 'Yaddaş' => '256 GB', 'Batareya' => '3850 mAh', 'Kamera' => '48 MP Dual'],
-            'desc'  => 'Demo məlumat — real CSV idxalı ilə aktual mağaza qiymətlərini yükləyə bilərsən.',
-            'offers' => [
-                ['kontakt', 'KT-IP17-256', 2399.00, 2799.00, 'fake', 2409.00],
-                ['irshad', 'IR-IP17-256', 2249.00, 2499.00, 'real', 2469.00],
-                ['bakuelectronics', 'BE-IP17-256', 2329.00, null, 'stable', 2335.00],
-            ],
-        ],
-        [
-            'title' => 'Samsung Galaxy S26 256GB',
-            'brand' => 'Samsung',
-            'cat'   => ['smartfonlar', 'Smartfonlar', 'phone'],
-            'specs' => ['Ekran' => '6.2" AMOLED 120Hz', 'RAM' => '12 GB', 'Yaddaş' => '256 GB', 'Batareya' => '4300 mAh', 'Kamera' => '50 MP Triple'],
-            'desc'  => 'Demo məlumat — Android flaqman duellosu və büdcə setup üçün daxil edilib.',
-            'offers' => [
-                ['kontakt', 'KT-GS26-256', 1949.00, 2199.00, 'real', 2169.00],
-                ['irshad', 'IR-GS26-256', 2099.00, 2450.00, 'fake', 2099.00],
-                ['bakuelectronics', 'BE-GS26-256', 1999.00, null, 'stable', 2009.00],
-            ],
-        ],
-        [
-            'title' => 'Apple iPhone 16 128GB',
-            'brand' => 'Apple',
-            'cat'   => ['smartfonlar', 'Smartfonlar', 'phone'],
-            'specs' => ['Ekran' => '6.1" OLED 60Hz', 'RAM' => '8 GB', 'Yaddaş' => '128 GB', 'Batareya' => '3561 mAh', 'Kamera' => '48 MP Dual'],
-            'desc'  => 'Demo məlumat.',
-            'offers' => [
-                ['kontakt', 'KT-IP16-128', 1789.00, null, 'stable', 1795.00],
-                ['irshad', 'IR-IP16-128', 1719.00, 1899.00, 'real', 1879.00],
-                ['bakuelectronics', 'BE-IP16-128', 1849.00, 2099.00, 'fake', 1839.00],
-            ],
-        ],
-        [
-            'title' => 'Samsung Galaxy S25 FE 256GB',
-            'brand' => 'Samsung',
-            'cat'   => ['smartfonlar', 'Smartfonlar', 'phone'],
-            'specs' => ['Ekran' => '6.7" AMOLED 120Hz', 'RAM' => '8 GB', 'Yaddaş' => '256 GB', 'Batareya' => '4700 mAh', 'Kamera' => '50 MP Triple'],
-            'desc'  => 'Demo məlumat.',
-            'offers' => [
-                ['kontakt', 'KT-S25FE-256', 1249.00, 1449.00, 'fake', 1249.00],
-                ['irshad', 'IR-S25FE-256', 1189.00, 1299.00, 'real', 1299.00],
-                ['bakuelectronics', 'BE-S25FE-256', 1219.00, null, 'stable', 1225.00],
-            ],
-        ],
-        [
-            'title' => 'Xiaomi Redmi Note 14 Pro 256GB',
-            'brand' => 'Xiaomi',
-            'cat'   => ['smartfonlar', 'Smartfonlar', 'phone'],
-            'specs' => ['Ekran' => '6.67" AMOLED 120Hz', 'RAM' => '8 GB', 'Yaddaş' => '256 GB', 'Batareya' => '5110 mAh', 'Kamera' => '200 MP'],
-            'desc'  => 'Demo məlumat — sərfəli büdcə seqmenti.',
-            'offers' => [
-                ['kontakt', 'KT-RN14P-256', 699.00, 799.00, 'real', 779.00],
-                ['irshad', 'IR-RN14P-256', 739.00, 849.00, 'fake', 739.00],
-                ['bakuelectronics', 'BE-RN14P-256', 719.00, null, 'stable', 725.00],
-            ],
-        ],
-        [
-            'title' => 'Apple AirPods Pro 2 (USB-C)',
-            'brand' => 'Apple',
-            'cat'   => ['qulaqliqlar', 'Qulaqlıqlar', 'headphones'],
-            'specs' => ['ANC' => 'Var (Aktiv)', 'Batareya' => '6s / 30s', 'Çip' => 'H2', 'Bağlantı' => 'Bluetooth 5.3'],
-            'desc'  => 'Demo məlumat.',
-            'offers' => [
-                ['kontakt', 'KT-APP2-USBC', 529.00, 629.00, 'fake', 535.00],
-                ['irshad', 'IR-APP2-USBC', 479.00, 549.00, 'real', 545.00],
-                ['bakuelectronics', 'BE-APP2-USBC', 499.00, null, 'stable', 505.00],
-            ],
-        ],
-        [
-            'title' => 'Samsung Galaxy Buds3 Pro',
-            'brand' => 'Samsung',
-            'cat'   => ['qulaqliqlar', 'Qulaqlıqlar', 'headphones'],
-            'specs' => ['ANC' => 'Var (Adaptive)', 'Batareya' => '6s / 26s', 'Müqavimət' => 'IP57', 'Bağlantı' => 'Bluetooth 5.4'],
-            'desc'  => 'Demo məlumat.',
-            'offers' => [
-                ['kontakt', 'KT-BUDS3P', 389.00, 449.00, 'real', 439.00],
-                ['irshad', 'IR-BUDS3P', 419.00, null, 'stable', 420.00],
-                ['bakuelectronics', 'BE-BUDS3P', 429.00, 499.00, 'fake', 425.00],
-            ],
-        ],
-        [
-            'title' => 'Sony WH-1000XM5',
-            'brand' => 'Sony',
-            'cat'   => ['qulaqliqlar', 'Qulaqlıqlar', 'headphones'],
-            'specs' => ['Tip' => 'Over-Ear', 'ANC' => 'Var (Pro)', 'Batareya' => '30 saat', 'Kodek' => 'LDAC'],
-            'desc'  => 'Demo məlumat.',
-            'offers' => [
-                ['kontakt', 'KT-XM5-BLK', 719.00, null, 'stable', 725.00],
-                ['irshad', 'IR-XM5-BLK', 669.00, 799.00, 'real', 769.00],
-                ['bakuelectronics', 'BE-XM5-BLK', 739.00, 869.00, 'fake', 735.00],
-            ],
-        ],
-        [
-            'title' => 'Anker PowerCore 20000mAh 65W',
-            'brand' => 'Anker',
-            'cat'   => ['powerbank-aksesuar', 'Powerbank & Aksesuar', 'battery'],
-            'specs' => ['Tutum' => '20000 mAh', 'Güc' => '65W PD', 'Portlar' => '2x USB-C, 1x USB-A'],
-            'desc'  => 'Demo məlumat — telefon və noutbuk üçün sürətli powerbank.',
-            'offers' => [
-                ['kontakt', 'KT-ANK-65W', 169.00, 199.00, 'real', 194.00],
-                ['irshad', 'IR-ANK-65W', 189.00, 229.00, 'fake', 185.00],
-                ['bakuelectronics', 'BE-ANK-65W', 179.00, null, 'stable', 180.00],
-            ],
-        ],
-        [
-            'title' => 'Baseus Bipow 20000mAh 20W',
-            'brand' => 'Baseus',
-            'cat'   => ['powerbank-aksesuar', 'Powerbank & Aksesuar', 'battery'],
-            'specs' => ['Tutum' => '20000 mAh', 'Güc' => '20W PD', 'Portlar' => 'USB-C, 2x USB-A'],
-            'desc'  => 'Demo məlumat.',
-            'offers' => [
-                ['kontakt', 'KT-BAS-20W', 69.00, null, 'stable', 71.00],
-                ['irshad', 'IR-BAS-20W', 59.00, 75.00, 'real', 73.00],
-                ['bakuelectronics', 'BE-BAS-20W', 64.00, null, 'stable', 65.00],
-            ],
-        ],
-        [
-            'title' => 'Apple Watch Series 10 46mm',
-            'brand' => 'Apple',
-            'cat'   => ['planset-saat', 'Planşet & Saat', 'watch'],
-            'specs' => ['Ekran' => '46mm OLED', 'Suya davamlılıq' => '50m', 'Batareya' => '18–36 saat'],
-            'desc'  => 'Demo məlumat.',
-            'offers' => [
-                ['kontakt', 'KT-AWS10-46', 949.00, 1099.00, 'fake', 955.00],
-                ['irshad', 'IR-AWS10-46', 889.00, 999.00, 'real', 979.00],
-                ['bakuelectronics', 'BE-AWS10-46', 929.00, null, 'stable', 935.00],
-            ],
-        ],
-        [
-            'title' => 'Samsung Galaxy Tab S10 FE 128GB',
-            'brand' => 'Samsung',
-            'cat'   => ['planset-saat', 'Planşet & Saat', 'watch'],
-            'specs' => ['Ekran' => '10.9" 90Hz', 'RAM' => '8 GB', 'Yaddaş' => '128 GB', 'Qələm' => 'S Pen daxil'],
-            'desc'  => 'Demo məlumat.',
-            'offers' => [
-                ['kontakt', 'KT-TABS10FE', 899.00, 999.00, 'real', 989.00],
-                ['irshad', 'IR-TABS10FE', 949.00, null, 'stable', 955.00],
-                ['bakuelectronics', 'BE-TABS10FE', 959.00, 1099.00, 'fake', 955.00],
-            ],
-        ],
-        [
-            'title' => 'Lenovo IdeaPad Slim 5 (16GB / 512GB)',
-            'brand' => 'Lenovo',
-            'cat'   => ['noutbuklar', 'Noutbuklar', 'laptop'],
-            'specs' => ['Prosessor' => 'Core i5-13420H', 'RAM' => '16 GB', 'SSD' => '512 GB', 'Ekran' => '15.6" IPS'],
-            'desc'  => 'Demo məlumat — tələbə və proqramlaşdırma üçün əlverişli.',
-            'offers' => [
-                ['kontakt', 'KT-LN-SLIM5', 1399.00, 1599.00, 'real', 1549.00],
-                ['irshad', 'IR-LN-SLIM5', 1479.00, null, 'stable', 1485.00],
-                ['bakuelectronics', 'BE-LN-SLIM5', 1519.00, 1749.00, 'fake', 1509.00],
-            ],
-        ],
-        [
-            'title' => 'Apple MacBook Air 13 M3 (16GB / 256GB)',
-            'brand' => 'Apple',
-            'cat'   => ['noutbuklar', 'Noutbuklar', 'laptop'],
-            'specs' => ['Prosessor' => 'Apple M3', 'RAM' => '16 GB', 'SSD' => '256 GB', 'Ekran' => '13.6" Liquid Retina'],
-            'desc'  => 'Demo məlumat.',
-            'offers' => [
-                ['kontakt', 'KT-MBA-M3-16', 2399.00, 2799.00, 'fake', 2409.00],
-                ['irshad', 'IR-MBA-M3-16', 2299.00, 2549.00, 'real', 2499.00],
-                ['bakuelectronics', 'BE-MBA-M3-16', 2349.00, null, 'stable', 2359.00],
-            ],
-        ],
-    ];
-
-    $insProd = $pdo->prepare(
-        'INSERT INTO products (title, slug, brand_id, category_id, image_url, specs_json, description, is_demo)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 1)'
-    );
-    $insOffer = $pdo->prepare(
-        'INSERT IGNORE INTO store_offers (product_id, store_id, sku, title, price, old_price, url, image_url, in_stock, last_checked_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NOW())'
-    );
-    $insHist = $pdo->prepare(
-        'INSERT INTO price_history (offer_id, price, old_price, recorded_at) VALUES (?, ?, ?, ?)'
-    );
-
-    foreach ($demoProducts as $p) {
-        $slug = slugify($p['title']);
-        $chk = $pdo->prepare('SELECT id FROM products WHERE slug = ? LIMIT 1');
-        $chk->execute([$slug]);
-        if ($chk->fetchColumn() !== false) {
-            continue;
-        }
-        $brandId = get_or_create_brand($pdo, $p['brand']);
-        $catId   = get_or_create_category($pdo, $p['cat'][0], $p['cat'][1], $p['cat'][2]);
-        $insProd->execute([
-            $p['title'],
-            $slug,
-            $brandId,
-            $catId,
-            '',
-            json_encode($p['specs'], JSON_UNESCAPED_UNICODE),
-            $p['desc'],
-        ]);
-        $prodId = (int)$pdo->lastInsertId();
-
-        foreach ($p['offers'] as $of) {
-            [$storeSlug, $sku, $currPrice, $oldPrice, $pattern, $baseHist] = $of;
-            if (!isset($storeMap[$storeSlug])) {
-                continue;
-            }
-            $storeId = (int)$storeMap[$storeSlug]['id'];
-            $url = $storeMap[$storeSlug]['base_url'];
-            $insOffer->execute([$prodId, $storeId, $sku, $p['title'], $currPrice, $oldPrice, $url, '']);
-            $offerId = (int)$pdo->lastInsertId();
-            if ($offerId === 0) {
-                continue;
-            }
-
-            // Deterministic 35-day daily price history
-            $seed = abs(crc32($sku));
-            for ($daysAgo = 34; $daysAgo >= 0; $daysAgo--) {
-                $dt = date('Y-m-d 10:00:00', strtotime("-{$daysAgo} days"));
-                $wave = (($seed + $daysAgo * 7) % 15) - 7; // -7 .. +7
-                if ($pattern === 'fake') {
-                    // Price stayed near current "discounted" price for 32 days, then old_price spiked!
-                    if ($daysAgo === 0) {
-                        $hp = $currPrice;
-                        $ho = $oldPrice;
-                    } elseif ($daysAgo <= 2) {
-                        $hp = round($baseHist + ($wave * 1.5), 2);
-                        $ho = $oldPrice;
-                    } else {
-                        $hp = round($baseHist + ($wave * 2.0), 2);
-                        $ho = null;
-                    }
-                } elseif ($pattern === 'real') {
-                    // Truly higher for most of the 35 days, genuinely dropped in the last 3 days!
-                    if ($daysAgo <= 2) {
-                        $hp = $currPrice;
-                        $ho = $oldPrice;
-                    } else {
-                        $hp = round($baseHist + ($wave * 2.5), 2);
-                        $ho = null;
-                    }
-                } else {
-                    $hp = ($daysAgo === 0) ? $currPrice : round($baseHist + ($wave * 1.2), 2);
-                    $ho = null;
-                }
-                if ($hp <= 0) {
-                    $hp = $currPrice;
-                }
-                $insHist->execute([$offerId, $hp, $ho, $dt]);
-            }
-        }
-    }
-}
-
-// ======================== SAXTA ENDİRİM DETEKTORU ========================
+// ======================== TARİXÇƏ ƏSASLI ENDİRİM YOXLAMASI ========================
 function analyze_discount(array $offer, array $history): array
 {
-    $price    = (float)$offer['price'];
-    $oldPrice = ($offer['old_price'] !== null && (float)$offer['old_price'] > 0) ? (float)$offer['old_price'] : null;
+    $price = (float)$offer['price'];
+    $oldPrice = ($offer['old_price'] !== null && (float)$offer['old_price'] > 0)
+        ? (float)$offer['old_price'] : null;
 
-    $allPrices  = [];
-    $prevPrices = [];
+    $allPrices = [];
+    $previousPrices = [];
     $n = count($history);
-    foreach ($history as $i => $h) {
-        $hp = (float)$h['price'];
-        $allPrices[] = $hp;
-        if ($i < $n - 1) {
-            $prevPrices[] = $hp;
-        }
+    foreach ($history as $i => $entry) {
+        $observed = (float)$entry['price'];
+        if ($observed <= 0) continue;
+        $allPrices[] = $observed;
+        if ($i < $n - 1) $previousPrices[] = $observed;
     }
-    if (empty($allPrices)) {
-        $allPrices[] = $price;
-    }
-    if (empty($prevPrices)) {
-        $prevPrices = $allPrices;
-    }
+    if (!$allPrices) $allPrices[] = $price;
+    if (!$previousPrices) $previousPrices = $allPrices;
 
-    $avg35    = array_sum($allPrices) / count($allPrices);
-    $min35    = min($allPrices);
-    $max35    = max($allPrices);
-    $prevAvg  = array_sum($prevPrices) / count($prevPrices);
-    $prevMax  = max($prevPrices);
-    $prevMin  = min($prevPrices);
+    $avg35 = array_sum($allPrices) / count($allPrices);
+    $min35 = min($allPrices);
+    $max35 = max($allPrices);
+    $prevAvg = array_sum($previousPrices) / count($previousPrices);
+    $prevMax = max($previousPrices);
+    $prevMin = min($previousPrices);
 
-    $claimedPct = 0.0;
-    if ($oldPrice !== null && $oldPrice > $price) {
-        $claimedPct = round((($oldPrice - $price) / $oldPrice) * 100, 1);
-    }
+    $claimedPct = ($oldPrice !== null && $oldPrice > $price)
+        ? round((($oldPrice - $price) / $oldPrice) * 100, 1) : 0.0;
     $realPct = ($prevAvg > 0) ? round((($prevAvg - $price) / $prevAvg) * 100, 1) : 0.0;
 
     $verdict = 'stable';
-    $label   = 'Stabil';
-    $color   = 'muted';
-    $reason  = 'Son 35 günlük qiymət tarixçəsində ciddi dəyişiklik yoxdur.';
+    $label = 'Stabil';
+    $color = 'muted';
+    $reason = 'Qiymətdə təsdiqlənmiş ciddi dəyişiklik yoxdur.';
 
-    if ($n < 3 && $oldPrice === null) {
-        $verdict = 'stable';
-        $label   = 'Yeni izləmə';
-        $color   = 'muted';
-        $reason  = 'Hələ kifayət qədər tarixçə toplanmayıb (CSV yeniləmələri ilə dəqiqləşəcək).';
-    } elseif ($oldPrice !== null && $oldPrice > $price) {
-        // Store claims a discount
-        if ($n >= 3 && ($oldPrice > $prevMax * 1.045 || ($realPct <= 1.8 && $claimedPct >= 7))) {
-            $verdict = 'fake';
-            $label   = 'Saxta endirim';
-            $color   = 'red';
-            if ($oldPrice > $prevMax * 1.045) {
-                $reason = sprintf(
-                    'Mağaza köhnə qiyməti %s göstərib, amma son 35 gündə maksimum qiymət %s olub. Real fərq cəmi %.1f%%-dir.',
-                    money($oldPrice),
-                    money($prevMax),
-                    $realPct
-                );
-            } else {
-                $reason = sprintf(
-                    'Elan olunan endirim %.1f%%-dir, lakin 35 günlük orta qiymət (%s) elə indiki qiymətə yaxındır (real fərq %.1f%%).',
-                    $claimedPct,
-                    money($prevAvg),
-                    $realPct
-                );
-            }
-        } elseif ($realPct >= 4.0 && $price <= $prevMin * 1.035) {
-            $verdict = 'real';
-            $label   = 'Real endirim';
-            $color   = 'green';
-            $reason  = sprintf(
-                '35 günlük orta qiymət (%s) ilə müqayisədə həqiqətən %.1f%% ucuzdur və minimum səviyyəyə düşüb.',
-                money($prevAvg),
-                $realPct
-            );
-        } elseif ($realPct >= 2.0) {
-            $verdict = 'partial';
-            $label   = 'Qismən endirim';
-            $color   = 'amber';
-            $reason  = sprintf(
-                'Mağaza %.1f%% endirim yazır; tarixçə ortasına (%s) görə real düşüş %.1f%%-dir.',
-                $claimedPct,
-                money($prevAvg),
-                $realPct
-            );
-        } else {
-            $verdict = 'suspicious';
-            $label   = 'Şübhəli';
-            $color   = 'red';
-            $reason  = sprintf(
-                'Endirim göstərilsə də (%s → %s), əvvəlki orta qiymətdən (%s) ciddi ucuz deyil.',
-                money($oldPrice),
-                money($price),
-                money($prevAvg)
-            );
-        }
-    } elseif ($n >= 3 && $prevAvg > 0 && $price > $prevAvg * 1.04) {
-        $verdict = 'high';
-        $label   = 'Bahalaşıb';
-        $color   = 'red';
-        $reason  = sprintf('Hazırkı qiymət 35 günlük ortadan (%s) %.1f%% bahadır.', money($prevAvg), abs($realPct));
-    } elseif ($n >= 3 && $prevAvg > 0 && $price <= $prevAvg * 0.95) {
+    // A store's crossed-out/old price is only a claim, never proof of a discount.
+    // Wait for at least 7 historical observations before judging a price movement.
+    if ($n < 7) {
+        $label = 'Yeni izləmə';
+        $reason = 'Endirimi yoxlamaq üçün ən azı 7 qiymət müşahidəsi lazımdır. Mağazanın köhnə qiyməti təkbaşına sübut sayılmır.';
+    } elseif ($oldPrice !== null && $oldPrice > $price
+        && $n >= 14 && $claimedPct >= 7
+        && $oldPrice > $prevMax * 1.045 && $realPct < 3.0) {
+        $verdict = 'fake';
+        $label = 'Saxta endirim ehtimalı';
+        $color = 'red';
+        $reason = sprintf(
+            'Mağazanın göstərdiyi köhnə qiymət (%s) ən azı 14 müşahidəlik tarixçədə görünməyib. Tarixçəyə görə real azalma %.1f%%-dir.',
+            money($oldPrice),
+            $realPct
+        );
+    } elseif ($realPct >= 5.0 && $price <= $prevMin * 1.02) {
         $verdict = 'real';
-        $label   = 'Əlverişli qiymət';
-        $color   = 'green';
-        $reason  = sprintf('Endirim etiketi olmasa da 35 günlük ortadan (%s) %.1f%% aşağıdır.', money($prevAvg), $realPct);
+        $label = 'Tarixçə ilə təsdiqlənən endirim';
+        $color = 'green';
+        $reason = sprintf(
+            'Cari qiymət əvvəlki müşahidələrin ortalamasından %.1f%% aşağıdır və əvvəlki minimuma yaxındır.',
+            $realPct
+        );
+    } elseif ($oldPrice !== null && $oldPrice > $price && $realPct >= 3.0) {
+        $verdict = 'partial';
+        $label = 'Qismən endirim';
+        $color = 'amber';
+        $reason = sprintf('Mağazanın elan etdiyi %.1f%% endirimin yalnız bir hissəsi qiymət tarixçəsində təsdiqlənir (faktiki fərq %.1f%%).', $claimedPct, $realPct);
+    } elseif ($oldPrice !== null && $oldPrice > $price && $n >= 14 && $claimedPct >= 7) {
+        $verdict = 'suspicious';
+        $label = 'Endirim təsdiqlənməyib';
+        $color = 'red';
+        $reason = sprintf('Mağazanın elan etdiyi %.1f%% endirim 14 günlük müşahidə ilə təsdiqlənmir.', $claimedPct);
+    } elseif ($prevAvg > 0 && $price <= $prevAvg * 0.95) {
+        $verdict = 'real';
+        $label = 'Əlverişli qiymət';
+        $color = 'green';
+        $reason = sprintf('Cari qiymət əvvəlki müşahidələrin ortalamasından %.1f%% aşağıdır.', $realPct);
+    } elseif ($prevAvg > 0 && $price > $prevAvg * 1.04) {
+        $verdict = 'high';
+        $label = 'Bahalaşıb';
+        $color = 'red';
+        $reason = sprintf('Cari qiymət əvvəlki müşahidələrin ortalamasından %.1f%% bahadır.', abs($realPct));
     }
 
     return [
-        'verdict'     => $verdict,
-        'label'       => $label,
-        'color'       => $color,
-        'reason'      => $reason,
+        'verdict' => $verdict,
+        'label' => $label,
+        'color' => $color,
+        'reason' => $reason,
         'claimed_pct' => $claimedPct,
-        'real_pct'    => $realPct,
-        'avg_35'      => round($avg35, 2),
-        'prev_avg'    => round($prevAvg, 2),
-        'min_35'      => round($min35, 2),
-        'max_35'      => round($max35, 2),
-        'days_count'  => $n,
+        'real_pct' => $realPct,
+        'avg_35' => round($avg35, 2),
+        'prev_avg' => round($prevAvg, 2),
+        'min_35' => round($min35, 2),
+        'max_35' => round($max35, 2),
+        'days_count' => $n,
     ];
 }
 
@@ -1356,6 +1271,159 @@ function import_csv_content(PDO $pdo, string $rawCsv, bool $autoLink = true): ar
     return $report;
 }
 
+
+/**
+ * Rəsmi API / JSON / XML feed inteqrasiyası.
+ * Token heç vaxt bazada saxlanmır: yalnız adminin konkret sinxron sorğusunda istifadə olunur.
+ */
+function integration_store_names(): array
+{
+    return [
+        'kontakt' => 'Kontakt Home',
+        'irshad' => 'İrşad',
+        'bytelecom' => 'Bytelecom',
+        'soliton' => 'Soliton',
+        'bakuelectronics' => 'Baku Electronics',
+    ];
+}
+
+function integration_get_config(PDO $pdo, string $slug): array
+{
+    $raw = get_setting($pdo, 'integration_' . $slug, '');
+    $cfg = json_decode($raw, true);
+    return is_array($cfg) ? $cfg : [];
+}
+
+function integration_path_value(mixed $data, string $path): mixed
+{
+    $path = trim($path);
+    if ($path === '' || $path === '$') return $data;
+    $path = preg_replace('/^\$\.?/', '', $path) ?? $path;
+    foreach (preg_split('/[.\/]/', $path) ?: [] as $part) {
+        if ($part === '') continue;
+        if (is_array($data) && array_key_exists($part, $data)) {
+            $data = $data[$part];
+        } elseif (is_array($data) && ctype_digit($part) && array_key_exists((int)$part, $data)) {
+            $data = $data[(int)$part];
+        } else {
+            return null;
+        }
+    }
+    return $data;
+}
+
+function integration_import_feed(PDO $pdo, string $slug, string $token = ''): array
+{
+    $report = ['inserted' => 0, 'updated' => 0, 'skipped' => 0, 'errors' => []];
+    $cfg = integration_get_config($pdo, $slug);
+    $endpoint = trim((string)($cfg['endpoint'] ?? ''));
+    if ($endpoint === '' || !is_public_http_url($endpoint)) {
+        $report['errors'][] = 'Əvvəlcə düzgün, açıq HTTPS/HTTP API və ya feed URL-i yadda saxla.';
+        return $report;
+    }
+    $headers = ['Accept: application/json, application/xml, text/xml;q=0.9, */*;q=0.8'];
+    $headerName = trim((string)($cfg['auth_header'] ?? 'Authorization'));
+    $prefix = trim(str_replace(["\r", "\n"], '', (string)($cfg['auth_prefix'] ?? 'Bearer')));
+    $token = trim(str_replace(["\r", "\n"], '', $token));
+    if (strlen($token) > 4096) {
+        $report['errors'][] = 'API token həddindən artıq uzundur.';
+        return $report;
+    }
+    if ($token !== '') {
+        if (!preg_match('/^[A-Za-z0-9-]{1,64}$/', $headerName)) {
+            $report['errors'][] = 'Auth header adı düzgün deyil.';
+            return $report;
+        }
+        $headers[] = $headerName . ': ' . ($prefix !== '' ? $prefix . ' ' : '') . trim($token);
+    }
+    $res = http_fetch_url($endpoint, 25, true, $headers);
+    if (!$res['ok']) {
+        $report['errors'][] = 'Feed/API sorğusu alınmadı: ' . $res['error'];
+        return $report;
+    }
+    $format = strtolower((string)($cfg['format'] ?? 'json'));
+    if ($format === 'xml') {
+        if (!function_exists('simplexml_load_string')) {
+            $report['errors'][] = 'XML oxumaq üçün PHP SimpleXML extension aktiv olmalıdır.';
+            return $report;
+        }
+        libxml_use_internal_errors(true);
+        $xml = simplexml_load_string($res['body'], 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOCDATA);
+        if (!$xml) {
+            $report['errors'][] = 'XML cavabı oxunmadı; XML formatını və feed URL-ni yoxla.';
+            return $report;
+        }
+        $data = json_decode(json_encode($xml, JSON_INVALID_UTF8_SUBSTITUTE), true);
+        if (!is_array($data)) $data = [];
+    } else {
+        $data = json_decode($res['body'], true);
+        if (!is_array($data)) {
+            $report['errors'][] = 'JSON cavabı düzgün deyil. API-nin JSON qaytardığını yoxla.';
+            return $report;
+        }
+    }
+    $itemsPath = trim((string)($cfg['items_path'] ?? ''));
+    $items = $itemsPath !== '' ? integration_path_value($data, $itemsPath) : $data;
+    if (is_array($items) && isset($items['item']) && is_array($items['item'])) $items = $items['item'];
+    if (is_array($items) && isset($items['product']) && is_array($items['product'])) $items = $items['product'];
+    if (!is_array($items)) {
+        $report['errors'][] = 'Məhsul siyahısı tapılmadı. Items path sahəsini yoxla (məs: data.products).';
+        return $report;
+    }
+    // Tək məhsul obyektini bir elementli siyahıya çevir.
+    if (isset($items['title']) || isset($items['name']) || isset($items['sku'])) $items = [$items];
+    $fields = is_array($cfg['fields'] ?? null) ? $cfg['fields'] : [];
+    $map = [
+        'sku' => (string)($fields['sku'] ?? 'sku'),
+        'title' => (string)($fields['title'] ?? 'title'),
+        'price' => (string)($fields['price'] ?? 'price'),
+        'old_price' => (string)($fields['old_price'] ?? 'old_price'),
+        'url' => (string)($fields['url'] ?? 'url'),
+        'image' => (string)($fields['image'] ?? 'image'),
+        'brand' => (string)($fields['brand'] ?? 'brand'),
+        'stock' => (string)($fields['stock'] ?? 'in_stock'),
+    ];
+    $count = 0;
+    foreach ($items as $row) {
+        if (!is_array($row)) { $report['skipped']++; continue; }
+        $value = [];
+        foreach ($map as $key => $fieldPath) $value[$key] = integration_path_value($row, $fieldPath);
+        $title = trim(is_scalar($value['title']) ? (string)$value['title'] : '');
+        $price = parse_price(is_scalar($value['price']) ? (string)$value['price'] : '');
+        if ($title === '' || $price === null) { $report['skipped']++; continue; }
+        $url = is_scalar($value['url']) ? safe_url((string)$value['url']) : '';
+        $sku = trim(is_scalar($value['sku']) ? (string)$value['sku'] : '');
+        if ($sku === '') $sku = 'FEED-' . substr(sha1($title . '|' . $url), 0, 32);
+        $brand = is_scalar($value['brand']) ? trim((string)$value['brand']) : '';
+        $image = is_scalar($value['image']) ? safe_url((string)$value['image']) : '';
+        $oldPrice = is_scalar($value['old_price']) ? parse_price((string)$value['old_price']) : null;
+        $stockRaw = strtolower(trim(is_scalar($value['stock']) ? (string)$value['stock'] : ''));
+        $inStock = !in_array($stockRaw, ['0', 'false', 'no', 'outofstock', 'out_of_stock', 'soldout', 'sold_out'], true) ? 1 : 0;
+        $item = [
+            'sku' => mb_substr($sku, 0, 120),
+            'title' => mb_substr($title, 0, 255),
+            'price' => $price,
+            'old_price' => ($oldPrice !== null && $oldPrice > $price) ? $oldPrice : null,
+            'url' => $url !== '' ? $url : $endpoint,
+            'image' => $image,
+            'brand' => $brand,
+            'in_stock' => $inStock,
+        ];
+        try {
+            $status = catalog_save_offer($pdo, $slug, $item);
+            if ($status === 'inserted') $report['inserted']++;
+            elseif ($status === 'updated') $report['updated']++;
+            else { $report['skipped']++; if (count($report['errors']) < 10) $report['errors'][] = $status; }
+        } catch (Throwable $e) {
+            $report['skipped']++;
+            if (count($report['errors']) < 10) $report['errors'][] = 'Məhsul yazılmadı: ' . $e->getMessage();
+        }
+        if (++$count >= 2000) break;
+    }
+    if ($count === 0) $report['errors'][] = 'Feed-də uyğun məhsul qeydi tapılmadı.';
+    return $report;
+}
+
 // ======================== AVTOMATIK KATALOQ İDXALI ========================
 // Yalnız açıq məhsul səhifələrindəki schema.org Product/Offer məlumatlarını oxuyur.
 // CAPTCHA, login, anti-bot və ya robots.txt məhdudiyyətlərini keçməyə çalışmır.
@@ -1371,7 +1439,14 @@ function catalog_store_config(string $slug): ?array
         'soliton' => ['name' => 'Soliton', 'host' => 'soliton.az', 'base' => 'https://soliton.az', 'product_re' => '#\.html$#i',
             'why' => 'Diaqnostika qəti nəticə vermədi: yoxlanılan məhsul səhifəsində JSON-LD qiymət yox idi.'],
         'bakuelectronics' => ['name' => 'Baku Electronics', 'host' => 'bakuelectronics.az', 'base' => 'https://www.bakuelectronics.az', 'product_re' => '#/mehsul/#i', 'product_like' => '%/mehsul/%',
-            'why' => ''],
+            // Açıq kateqoriya səhifələri: hər sinxron dövründə növbəti 5 səhifə yoxlanılır.
+            'category_pages' => [
+                ['url' => 'https://www.bakuelectronics.az/catalog/smartfonlar-mobil-telefonlar?page={page}', 'pages' => 20],
+                ['url' => 'https://www.bakuelectronics.az/catalog/noutbuklar?page={page}', 'pages' => 12],
+                ['url' => 'https://www.bakuelectronics.az/catalog/televizorlar?page={page}', 'pages' => 6],
+                ['url' => 'https://www.bakuelectronics.az/catalog/boyuk-meiset-texnikasi/paltaryuyan-masinlar?page={page}', 'pages' => 4],
+            ],
+            'why' => '']
     ];
     return $map[$slug] ?? null;
 }
@@ -1470,6 +1545,56 @@ function catalog_sitemap_urls(string $sitemapUrl, string $host, int $depth = 0):
         }
     }
     return array_values(array_unique($locs));
+}
+
+/**
+ * Kateqoriya səhifələrindən yalnız eyni mağazanın məhsul URL-lərini tapır.
+ * HTML/JSON-LD-dən qiymət uydurmur; qiymət ayrıca məhsul səhifəsindən oxunur.
+ */
+function catalog_category_product_urls(string $categoryUrl, string $productRegex, string $host, array $robots): array
+{
+    if (!catalog_allowed_url($categoryUrl, $host) || !catalog_path_allowed($categoryUrl, $robots)) {
+        return [];
+    }
+    $res = http_fetch_url($categoryUrl, 14);
+    if (!$res['ok']) {
+        return [];
+    }
+
+    $hrefs = [];
+    if (class_exists('DOMDocument') && class_exists('DOMXPath')) {
+        libxml_use_internal_errors(true);
+        $dom = new DOMDocument();
+        @$dom->loadHTML('<?xml encoding="utf-8" ?>' . $res['body']);
+        $xp = new DOMXPath($dom);
+        $nodes = @$xp->query('//a[@href]');
+        if ($nodes) {
+            foreach ($nodes as $node) {
+                $hrefs[] = (string)$node->getAttribute('href');
+            }
+        }
+        libxml_clear_errors();
+    } elseif (preg_match_all('~<a\\b[^>]*href\\s*=\\s*([^ >]+)~i', $res['body'], $matches)) {
+        $hrefs = array_map(static fn(string $href): string => trim($href, chr(34) . chr(39)), $matches[1]);
+    }
+
+    $found = [];
+    foreach ($hrefs as $href) {
+        $href = html_entity_decode(trim((string)$href), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        if ($href === '' || str_starts_with($href, '#') || preg_match('#^(?:javascript:|mailto:|tel:)#i', $href)) {
+            continue;
+        }
+        $url = resolve_redirect_url($categoryUrl, $href);
+        if ($url === '' || !catalog_allowed_url($url, $host)) {
+            continue;
+        }
+        $url = preg_replace('/#.*$/', '', $url) ?? $url;
+        if (preg_match($productRegex, $url) !== 1 || !catalog_path_allowed($url, $robots)) {
+            continue;
+        }
+        $found[$url] = true;
+    }
+    return array_keys($found);
 }
 
 function catalog_product_from_html(string $html, string $pageUrl): ?array
@@ -1643,13 +1768,35 @@ function auto_sync_catalog(PDO $pdo, string $slug, int $limit = 30, int $maxSeco
         foreach (array_slice($sitemaps, 0, 20) as $sm) {
             $urls = array_merge($urls, catalog_sitemap_urls($sm, $cfg['host']));
         }
+
+        // Sitemap məhsul URL-lərini vermirsə və ya natamamdırsa, açıq kateqoriya səhifələrindən növbəli kəşf et.
+        if (!empty($cfg['category_pages'])) {
+            $pageQueue = [];
+            foreach ($cfg['category_pages'] as $category) {
+                $pageCount = max(1, min(100, (int)($category['pages'] ?? 1)));
+                for ($pageNo = 1; $pageNo <= $pageCount; $pageNo++) {
+                    $pageQueue[] = str_replace('{page}', (string)$pageNo, (string)$category['url']);
+                }
+            }
+            $cursorKey = 'catalog_category_cursor_' . $slug;
+            $cursor = (int)get_setting($pdo, $cursorKey, '0');
+            if ($cursor < 0 || $cursor >= count($pageQueue)) $cursor = 0;
+            $batchSize = min(5, count($pageQueue));
+            for ($i = 0; $i < $batchSize; $i++) {
+                $categoryUrl = $pageQueue[($cursor + $i) % count($pageQueue)];
+                $urls = array_merge($urls, catalog_category_product_urls($categoryUrl, $cfg['product_re'], $cfg['host'], $robots));
+                usleep(max(CATALOG_DELAY_MS, (int)($robots['delay'] * 1000)) * 1000);
+            }
+            $nextCursor = ($cursor + $batchSize) % count($pageQueue);
+            set_setting($pdo, $cursorKey, (string)$nextCursor);
+        }
         $urls = array_values(array_unique($urls));
         if ($cfg['product_re'] !== '') {
             $urls = array_values(array_filter($urls, fn(string $u): bool => preg_match($cfg['product_re'], $u) === 1));
         }
         $report['found'] = count($urls);
         if (!$urls) {
-            $addErr('Sitemap-dən məhsul URL-i tapılmadı və ya sitemap oxunmadı.');
+            $addErr('Sitemap və açıq kateqoriya səhifələrindən məhsul URL-i tapılmadı; robots.txt və mağazanın cavabını yoxla.');
             return $report;
         }
         $insQ = $pdo->prepare("INSERT IGNORE INTO catalog_queue (store_slug, url, url_hash, status) VALUES (?, ?, ?, 'pending')");
@@ -1815,7 +1962,7 @@ function resolve_redirect_url(string $baseUrl, string $location): string
     return $scheme . '://' . $host . $dir . $loc;
 }
 
-function http_fetch_url(string $url, int $timeout = 12, bool $checkPublic = true): array
+function http_fetch_url(string $url, int $timeout = 12, bool $checkPublic = true, array $extraHeaders = []): array
 {
     if (!function_exists('curl_init')) {
         return ['ok' => false, 'code' => 0, 'body' => '', 'error' => 'XAMPP PHP-də cURL aktiv deyil (php.ini → extension=curl).'];
@@ -1839,7 +1986,7 @@ function http_fetch_url(string $url, int $timeout = 12, bool $checkPublic = true
             CURLOPT_TIMEOUT        => $timeout,
             CURLOPT_CONNECTTIMEOUT => 6,
             CURLOPT_USERAGENT      => 'QiymetIziBot/1.0 (+local price checker)',
-            CURLOPT_HTTPHEADER     => ['Accept: text/html,application/xhtml+xml', 'Accept-Language: az,en;q=0.8'],
+            CURLOPT_HTTPHEADER     => array_merge(['Accept: text/html,application/xhtml+xml,application/json,application/xml,text/xml', 'Accept-Language: az,en;q=0.8'], $extraHeaders),
             CURLOPT_SSL_VERIFYPEER => $verifySsl,
             CURLOPT_SSL_VERIFYHOST => $verifySsl ? 2 : 0,
             CURLOPT_HEADERFUNCTION => function ($ch, string $header) use (&$location): int {
@@ -2065,11 +2212,7 @@ if ($action === 'download_sample_csv') {
         // UTF-8 BOM so Microsoft Excel displays Azerbaijani characters correctly
         fwrite($out, "\xEF\xBB\xBF");
         fputcsv($out, ['store_slug', 'sku', 'title', 'price', 'old_price', 'url', 'image_url'], ',', '"', '\\');
-        fputcsv($out, ['kontakt', 'KT-IP17-256', 'Apple iPhone 17 256GB', '2349.00', '2799.00', 'https://kontakt.az/', ''], ',', '"', '\\');
-        fputcsv($out, ['irshad', 'IR-IP17-256', 'Apple iPhone 17 256GB', '2219.00', '2499.00', 'https://irshad.az/', ''], ',', '"', '\\');
-        fputcsv($out, ['bakuelectronics', 'BE-IP17-256', 'Apple iPhone 17 256GB', '2299.00', '', 'https://www.bakuelectronics.az/', ''], ',', '"', '\\');
-        fputcsv($out, ['kontakt', 'KT-DEMO-ANKER', 'Anker Nano Power Bank 10000mAh 30W', '119.00', '149.00', 'https://kontakt.az/', ''], ',', '"', '\\');
-        fputcsv($out, ['irshad', 'IR-DEMO-ANKER', 'Anker Nano Power Bank 10000mAh 30W', '109.00', '139.00', 'https://irshad.az/', ''], ',', '"', '\\');
+        // Header-only template: never ship fabricated product names or prices.
         fclose($out);
     }
     exit;
@@ -2174,6 +2317,63 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!is_admin()) {
         flash('error', 'Bu əməliyyat üçün admin girişi tələb olunur.');
         redirect_to('?page=admin');
+    }
+
+    if ($postAction === 'seed_demo_catalog') {
+        if (empty($_POST['confirm_replace_catalog'])) {
+            flash('error', 'Kataloqu əvəz etmək üçün təsdiq qutusunu işarələ.');
+        } else {
+            try {
+                $demoCount = seed_demo_catalog($pdo);
+                flash('success', $demoCount . ' demo məhsul əlavə edildi (4 kateqoriya × 60). Əvvəlki məhsullar, təkliflər və qiymət tarixçəsi əvəz olundu.');
+            } catch (Throwable $e) {
+                flash('error', 'Demo kataloq yaradıla bilmədi: ' . $e->getMessage());
+            }
+        }
+        redirect_to('?page=admin&tab=demo');
+    }
+
+    if ($postAction === 'save_integration') {
+        $slug = (string)($_POST['integration_store'] ?? '');
+        if (!isset(integration_store_names()[$slug])) {
+            flash('error', 'Mağaza seçimi düzgün deyil.');
+            redirect_to('?page=admin&tab=integrations');
+        }
+        $endpoint = trim((string)($_POST['integration_endpoint'] ?? ''));
+        $format = strtolower((string)($_POST['integration_format'] ?? 'json'));
+        $itemsPath = trim((string)($_POST['integration_items_path'] ?? ''));
+        $authHeader = trim((string)($_POST['integration_auth_header'] ?? 'Authorization'));
+        $authPrefix = trim((string)($_POST['integration_auth_prefix'] ?? 'Bearer'));
+        $fields = [];
+        foreach (['sku','title','price','old_price','url','image','brand','stock'] as $field) {
+            $fields[$field] = trim((string)($_POST['field_' . $field] ?? ''));
+        }
+        if ($endpoint !== '' && (!is_public_http_url($endpoint) || !in_array(strtolower((string)parse_url($endpoint, PHP_URL_SCHEME)), ['https','http'], true))) {
+            flash('error', 'API/Feed URL açıq HTTP(S) ünvanı olmalıdır; lokal şəbəkə ünvanı qəbul edilmir.');
+        } elseif (!in_array($format, ['json','xml'], true) || !preg_match('/^[A-Za-z0-9-]{1,64}$/', $authHeader)) {
+            flash('error', 'Format və ya autentifikasiya header-i düzgün deyil.');
+        } else {
+            $config = ['endpoint'=>$endpoint,'format'=>$format,'items_path'=>$itemsPath,'auth_header'=>$authHeader,'auth_prefix'=>$authPrefix,'fields'=>$fields];
+            set_setting($pdo, 'integration_' . $slug, json_encode($config, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            flash('success', integration_store_names()[$slug] . ' inteqrasiya parametrləri yadda saxlanıldı. API tokeni təhlükəsizlik üçün saxlanılmadı.');
+        }
+        redirect_to('?page=admin&tab=integrations&store=' . rawurlencode($slug));
+    }
+
+    if ($postAction === 'sync_integration') {
+        $slug = (string)($_POST['integration_store'] ?? '');
+        if (!isset(integration_store_names()[$slug])) {
+            flash('error', 'Mağaza seçimi düzgün deyil.');
+            redirect_to('?page=admin&tab=integrations');
+        }
+        $token = trim((string)($_POST['integration_token'] ?? ''));
+        set_time_limit(90);
+        $rep = integration_import_feed($pdo, $slug, $token);
+        invalidate_deal_cache($pdo);
+        $_SESSION['last_integration_report'] = $rep;
+        $msg = 'Feed idxalı: ' . $rep['inserted'] . ' yeni, ' . $rep['updated'] . ' yenilənən, ' . $rep['skipped'] . ' buraxılan.';
+        flash(empty($rep['errors']) ? 'success' : 'error', $msg);
+        redirect_to('?page=admin&tab=integrations&store=' . rawurlencode($slug));
     }
 
     if ($postAction === 'sync_catalog') {
@@ -2397,21 +2597,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect_to('?page=admin&tab=products');
     }
 
-    if ($postAction === 'clear_demo') {
-        $pdo->exec('DELETE FROM products WHERE is_demo = 1');
-        set_setting($pdo, 'seeded', '1');
-        invalidate_deal_cache($pdo);
-        flash('success', 'Demo məhsullar silindi. İndi öz real CSV faylını yükləyə bilərsən!');
-        redirect_to('?page=admin&tab=csv');
-    }
-
-    if ($postAction === 'reload_demo') {
-        seed_demo_data($pdo);
-        set_setting($pdo, 'seeded', '1');
-        invalidate_deal_cache($pdo);
-        flash('success', 'Demo məhsullar və 35 günlük tarixçə yenidən yükləndi.');
-        redirect_to('?page=admin&tab=products');
-    }
 }
 
 // ======================== MƏLUMATLAR VƏ ROUTING ========================
@@ -2671,6 +2856,19 @@ $flashes = pop_flashes();
 
         /* Product Grid */
         .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 19px; }
+        .demo-notice{display:flex;align-items:center;gap:12px;padding:13px 16px;margin:0 0 20px;border:1px solid #ded5ff;background:linear-gradient(100deg,#f5f1ff,#fbfaff);border-radius:14px;color:#51427b;font-size:13px;line-height:1.55}
+        .demo-notice strong,.demo-badge{flex:0 0 auto;background:#e9e1ff;color:#6545b7;border-radius:999px;padding:5px 9px;font-size:10px;font-weight:850;letter-spacing:.06em}
+        .demo-badge{background:#f0ebff;color:#6844c6}
+        .hero-panel{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(220px,.7fr);gap:24px;align-items:center;padding:34px 38px;margin:0 0 24px;border-radius:24px;overflow:hidden;background:radial-gradient(circle at 85% 20%,rgba(39,190,151,.32),transparent 24rem),linear-gradient(120deg,#10283a,#123d49 58%,#0b6656);color:#fff;box-shadow:0 18px 42px rgba(15,48,62,.15)}
+        .hero-panel .page-title{color:#fff;margin:8px 0 10px;max-width:760px}
+        .hero-panel .page-sub{color:rgba(255,255,255,.72);margin:0;max-width:700px}
+        .hero-eyebrow{font-size:10px;font-weight:850;letter-spacing:.16em;color:#8ce2c4}
+        .hero-pills{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+        .hero-pills span{font-size:11px;color:#e2f5ee;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);border-radius:999px;padding:7px 10px}
+        .hero-side{border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.08);backdrop-filter:blur(10px);border-radius:18px;padding:20px}
+        .hero-side .big{font-size:35px;line-height:1;font-weight:850;letter-spacing:-.06em}
+        .hero-side .small{font-size:12px;color:rgba(255,255,255,.68);margin-top:8px}
+        .hero-side .rule{height:1px;background:rgba(255,255,255,.15);margin:16px 0}
         .prod-card {
             background: #fff; border: 1px solid #e5eaf1; border-radius: 19px;
             overflow: hidden; display: flex; flex-direction: column;
@@ -2770,6 +2968,9 @@ $flashes = pop_flashes();
         .check-line input { width: auto; min-height: auto; }
 
         @media (max-width: 1024px) {
+            .hero-panel{grid-template-columns:1fr;padding:28px}
+            .hero-side{max-width:360px}
+
             .container { padding-left: 22px; padding-right: 22px; }
             .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
             .filter-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -2780,6 +2981,9 @@ $flashes = pop_flashes();
             .stats-row-3 { grid-template-columns: repeat(3, 1fr); }
         }
         @media (max-width: 680px) {
+            .hero-panel{padding:22px;border-radius:18px;gap:18px}
+            .demo-notice{align-items:flex-start;flex-direction:column;gap:8px}
+
             .container { padding-left: 16px; padding-right: 16px; }
             .topbar-inner { align-items: flex-start; gap: 10px; }
             .brand { font-size: 19px; }
@@ -2839,8 +3043,25 @@ $flashes = pop_flashes();
     $filtered   = $allProducts; // süzgəc, sıralama və səhifələmə artıq SQL-də edilib
     $totalPages = max(1, (int)ceil($homeTotal / $perPage));
 ?>
-    <h1 class="page-title">Azərbaycan elektronika qiymət müqayisəsi</h1>
-    <p class="page-sub">Kontakt Home, İrşad, Bytelecom, Soliton və Baku Electronics üzrə qiymət tarixçəsi və avtomatik saxta endirim analizi.</p>
+    <section class="hero-panel">
+        <div>
+            <div class="hero-eyebrow">SMART SHOPPING · QİYMƏT ANALİTİKASI</div>
+            <h1 class="page-title">Alış-verişdən əvvəl qiyməti yoxla.</h1>
+            <p class="page-sub">Elektronika məhsullarını müqayisə et, qiymət dəyişimini izlə və elan olunan endirimin tarixçə ilə uyğunluğunu araşdır.</p>
+            <div class="hero-pills"><span>Qiymət müqayisəsi</span><span>Tarixçə qrafiki</span><span>Endirim analizi</span></div>
+        </div>
+        <div class="hero-side">
+            <div class="big num"><?= number_format($statTotalProducts, 0, ',', '.') ?></div>
+            <div class="small">kataloqda izlənən məhsul</div>
+            <div class="rule"></div>
+            <div style="font-size:13px;font-weight:750;">Daha məlumatlı seçim</div>
+            <div class="small">Məhsul, qiymət və tarixçə bir yerdə.</div>
+        </div>
+    </section>
+
+    <?php if ($statTotalProducts > 0 && (int)$pdo->query('SELECT COUNT(*) FROM products WHERE is_demo = 1')->fetchColumn() > 0): ?>
+        <div class="demo-notice"><strong>DEMO KATALOQ</strong><span>Bu səhifədəki məhsul adları, qiymətlər, endirimlər və tarixçələr təqdimat məqsədilə simulyasiya olunub. Real mağaza qiyməti deyil.</span></div>
+    <?php endif; ?>
 
     <div class="stats-row">
         <div class="stat-box">
@@ -2920,6 +3141,7 @@ $flashes = pop_flashes();
                              alt="<?= e($p['title']) ?>" loading="lazy">
                         <div class="thumb-badges">
                             <span class="badge badge-muted"><?= (int)$p['store_count'] ?> mağaza</span>
+                            <?php if (!empty($p['is_demo'])): ?><span class="badge demo-badge">DEMO</span><?php endif; ?>
                             <?php if ($p['has_real']): ?>
                                 <span class="badge badge-green">Real endirim</span>
                             <?php elseif ($p['has_fake']): ?>
@@ -3048,6 +3270,9 @@ $flashes = pop_flashes();
                 </div>
                 <div style="font-size:12px;color:var(--muted);"><?= e($product['brand_name'] ?? '') ?> · <?= e($product['cat_name'] ?? '') ?></div>
                 <h1 style="margin:4px 0 10px;font-size:22px;line-height:1.25;"><?= e($product['title']) ?></h1>
+                <?php if (!empty($product['is_demo'])): ?>
+                    <div class="demo-notice" style="margin:0 0 14px;"><strong>DEMO</strong><span>Bu məhsul, qiymət və 14 günlük tarixçə təqdimat üçün simulyasiya olunub; real mağaza təklifi deyil.</span></div>
+                <?php endif; ?>
                 <?php if ($product['min_price'] !== null): ?>
                     <div style="margin-bottom:10px;">
                         <span style="font-size:12px;color:var(--muted);display:block;">Ən ucuz cari qiymət</span>
@@ -3601,7 +3826,7 @@ $flashes = pop_flashes();
         </div>
     <?php else:
         $tab = (string)($_GET['tab'] ?? 'csv');
-        if (!in_array($tab, ['csv', 'scraper', 'products', 'alerts'], true)) {
+        if (!in_array($tab, ['csv', 'scraper', 'integrations', 'products', 'alerts', 'demo'], true)) {
             $tab = 'csv';
         }
         $lastCsv = $_SESSION['last_csv_report'] ?? null;
@@ -3610,7 +3835,7 @@ $flashes = pop_flashes();
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
             <div>
                 <h1 class="page-title" style="margin-bottom:2px;">Admin İdarəetmə Paneli</h1>
-                <p style="margin:0;color:var(--muted);font-size:13.5px;">CSV idxalı, robots.txt uyğun skreyper, məhsul bağlama və qiymət alarmları.</p>
+                <p style="margin:0;color:var(--muted);font-size:13.5px;">Kataloq, demo məlumatlar, CSV idxalı, qiymət skreyperi və məhsul idarəetməsi.</p>
             </div>
             <div style="display:flex;gap:8px;">
                 <a href="?action=export_csv" class="btn btn-sm"><?= icon_svg('download', 14) ?> CSV Export</a>
@@ -3621,11 +3846,116 @@ $flashes = pop_flashes();
         <div class="tabs">
             <a href="?page=admin&tab=csv" class="<?= $tab === 'csv' ? 'active' : '' ?>">CSV İdxalı</a>
             <a href="?page=admin&tab=scraper" class="<?= $tab === 'scraper' ? 'active' : '' ?>">Canlı Skreyper</a>
+            <a href="?page=admin&tab=integrations" class="<?= $tab === 'integrations' ? 'active' : '' ?>">Mağaza API-ləri</a>
             <a href="?page=admin&tab=products" class="<?= $tab === 'products' ? 'active' : '' ?>">Məhsullar & Bağlama</a>
             <a href="?page=admin&tab=alerts" class="<?= $tab === 'alerts' ? 'active' : '' ?>">Alarmlar & Jurnallar</a>
+            <a href="?page=admin&tab=demo" class="<?= $tab === 'demo' ? 'active' : '' ?>">Demo kataloq</a>
         </div>
 
-        <?php if ($tab === 'csv'): ?>
+        <?php if ($tab === 'integrations'): ?>
+            <?php
+                $integrationNames = integration_store_names();
+                $selectedIntegration = (string)($_GET['store'] ?? 'kontakt');
+                if (!isset($integrationNames[$selectedIntegration])) $selectedIntegration = 'kontakt';
+                $integrationCfg = integration_get_config($pdo, $selectedIntegration);
+                $integrationReport = $_SESSION['last_integration_report'] ?? null;
+                unset($_SESSION['last_integration_report']);
+                $integrationFields = $integrationCfg['fields'] ?? [];
+            ?>
+            <div class="card" style="margin-bottom:16px;">
+                <h2 style="margin:0 0 8px;font-size:20px;">Rəsmi API və XML/JSON Feed bağlantıları</h2>
+                <p style="margin:0;color:var(--muted);font-size:13.5px;line-height:1.7;">
+                    Mağaza API və ya məhsul feed-i təqdim etdikdə burada qoş. Parametrlər saxlanılır, API tokeni isə təhlükəsizlik üçün bazaya yazılmır — hər sinxronizasiya zamanı ayrıca daxil edilir.
+                    Bu modul ümumi JSON/XML feed formatını dəstəkləyir; mağazanın xüsusi API autentifikasiyası və cavab formatı olduqda adapter uyğunlaşdırılmalıdır.
+                </p>
+            </div>
+            <div class="card" style="margin-bottom:16px;">
+                <form method="get" style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;">
+                    <input type="hidden" name="page" value="admin"><input type="hidden" name="tab" value="integrations">
+                    <div style="min-width:240px;flex:1;">
+                        <label class="lbl">Mağaza seç</label>
+                        <select name="store" onchange="this.form.submit()">
+                            <?php foreach ($integrationNames as $slug => $storeName): ?>
+                                <option value="<?= e($slug) ?>" <?= $selectedIntegration === $slug ? 'selected' : '' ?>><?= e($storeName) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <button class="btn btn-sm" type="submit">Aç</button>
+                </form>
+            </div>
+            <div class="two-col">
+                <div class="card">
+                    <h3 style="margin:0 0 14px;font-size:17px;"><?= e($integrationNames[$selectedIntegration]) ?> — bağlantı parametrləri</h3>
+                    <form method="post" style="display:flex;flex-direction:column;gap:10px;">
+                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                        <input type="hidden" name="form_action" value="save_integration">
+                        <input type="hidden" name="integration_store" value="<?= e($selectedIntegration) ?>">
+                        <div><label class="lbl">API / JSON / XML Feed URL</label><input type="url" name="integration_endpoint" value="<?= e($integrationCfg['endpoint'] ?? '') ?>" placeholder="https://store.example/api/products"></div>
+                        <div><label class="lbl">Cavab formatı</label><select name="integration_format"><option value="json" <?= ($integrationCfg['format'] ?? 'json') === 'json' ? 'selected' : '' ?>>JSON</option><option value="xml" <?= ($integrationCfg['format'] ?? '') === 'xml' ? 'selected' : '' ?>>XML</option></select></div>
+                        <div><label class="lbl">Məhsul siyahısının yolu (Items path)</label><input name="integration_items_path" value="<?= e($integrationCfg['items_path'] ?? '') ?>" placeholder="data.products — root siyahıdırsa boş saxla"></div>
+                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                            <div><label class="lbl">Auth header adı</label><input name="integration_auth_header" value="<?= e($integrationCfg['auth_header'] ?? 'Authorization') ?>"></div>
+                            <div><label class="lbl">Token prefiksi</label><input name="integration_auth_prefix" value="<?= e($integrationCfg['auth_prefix'] ?? 'Bearer') ?>" placeholder="Bearer və ya boş"></div>
+                        </div>
+                        <div style="font-weight:650;margin-top:6px;">Məhsul sahələrinin uyğunlaşdırılması</div>
+                        <p style="margin:-5px 0 4px;color:var(--muted);font-size:12px;">API cavabındakı sahə adlarını yaz. Məsələn: product.name və ya product.price.</p>
+                        <?php foreach (['sku'=>'SKU / ID','title'=>'Məhsul adı','price'=>'Cari qiymət','old_price'=>'Köhnə qiymət','url'=>'Məhsul linki','image'=>'Şəkil linki','brand'=>'Brend','stock'=>'Stok statusu'] as $fieldKey => $fieldLabel): ?>
+                            <div><label class="lbl"><?= e($fieldLabel) ?></label><input name="field_<?= e($fieldKey) ?>" value="<?= e($integrationFields[$fieldKey] ?? $fieldKey) ?>" placeholder="<?= e($fieldKey) ?>"></div>
+                        <?php endforeach; ?>
+                        <button class="btn btn-primary" type="submit">Parametrləri yadda saxla</button>
+                    </form>
+                </div>
+                <div class="card">
+                    <h3 style="margin:0 0 10px;font-size:17px;">Canlı məlumatları idxal et</h3>
+                    <p style="color:var(--muted);font-size:13px;line-height:1.7;">Əvvəlcə soldakı parametrləri yadda saxla. Sonra API token tələb olunursa daxil et və bağlantını yoxlayıb məhsulları bazaya idxal et. Qiymət yenilənəndə tarixçə də saxlanılır.</p>
+                    <form method="post" style="display:flex;flex-direction:column;gap:10px;">
+                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                        <input type="hidden" name="form_action" value="sync_integration">
+                        <input type="hidden" name="integration_store" value="<?= e($selectedIntegration) ?>">
+                        <div><label class="lbl">API token / Bearer key (məcburi deyilsə boş saxla)</label><input type="password" name="integration_token" autocomplete="off" placeholder="Bu sorğu üçün token"></div>
+                        <label class="check-line"><input type="checkbox" required> Bu mağazanın API/feed məlumatlarını istifadə etmək və göstərmək üçün icazəm var.</label>
+                        <button class="btn btn-primary" type="submit">Bağlantını yoxla və məhsulları idxal et</button>
+                    </form>
+                    <div style="margin-top:14px;padding:12px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;font-size:12.5px;line-height:1.7;">
+                        <strong>Qeyd:</strong> Hər sinxronizasiya maksimum 2 000 məhsul emal edir. Bu, real mağaza API-si deyil, ümumi feed adapteridir; mağazanın təqdim etdiyi sənədlərə əsasən sahələri uyğunlaşdırmaq lazım gələ bilər.
+                    </div>
+                    <?php if (is_array($integrationReport)): ?>
+                        <div style="margin-top:14px;font-size:13px;">Yeni: <strong><?= (int)$integrationReport['inserted'] ?></strong> · Yenilənən: <strong><?= (int)$integrationReport['updated'] ?></strong> · Buraxılan: <strong><?= (int)$integrationReport['skipped'] ?></strong></div>
+                        <?php if (!empty($integrationReport['errors'])): ?><ul style="font-size:12px;color:var(--red);padding-left:18px;"><?php foreach (array_slice($integrationReport['errors'],0,10) as $integrationError): ?><li><?= e($integrationError) ?></li><?php endforeach; ?></ul><?php endif; ?>
+                    <?php endif; ?>
+                </div>
+            </div>
+        <?php elseif ($tab === 'demo'): ?>
+            <div class="card" style="max-width:850px;">
+                <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+                    <span class="badge" style="background:#f0ebff;color:#6844c6;">DEMO MODE</span>
+                    <span style="font-size:12px;color:var(--muted);">Təqdimat kataloqu</span>
+                </div>
+                <h2 style="margin:0 0 10px;font-size:22px;">240 məhsullu demo kataloq yarat</h2>
+                <p style="color:var(--muted);line-height:1.7;margin:0 0 18px;">
+                    Hər kateqoriyada 60 məhsul yaradılır. Məhsul kartları texniki göstəricilər, AZN qiymətləri, endirim ssenariləri və 14 günlük nümunə qiymət tarixçəsi ilə doldurulur.
+                    Hər məhsul üç ayrı demo mənbədə fərqli qiymətlə göstərilir; heç biri real mağaza deyil.
+                </p>
+                <div class="stats-row" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:20px;">
+                    <div class="stat-box"><div class="k">Smartfon</div><div class="v num">60</div></div>
+                    <div class="stat-box"><div class="k">Noutbuk</div><div class="v num">60</div></div>
+                    <div class="stat-box"><div class="k">Televizor</div><div class="v num">60</div></div>
+                    <div class="stat-box"><div class="k">Paltaryuyan</div><div class="v num">60</div></div>
+                </div>
+                <div style="background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:12px;padding:14px;font-size:13px;line-height:1.65;margin-bottom:18px;">
+                    <strong>Vacib:</strong> Bu əməliyyat mövcud 115 real/idxal edilmiş məhsulu, bütün mağaza təkliflərini, qiymət tarixçəsini və məhsul alarmlarını siləcək. Sonra onları 240 demo məhsulla əvəz edəcək. Əvvəlcə phpMyAdmin-dən bazanın ehtiyat nüsxəsini götür.
+                </div>
+                <form method="post" onsubmit="return confirm('Bütün mövcud məhsullar və qiymət tarixçəsi silinib 240 demo məhsulla əvəz edilsin?');" style="display:flex;flex-direction:column;gap:14px;">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                    <input type="hidden" name="form_action" value="seed_demo_catalog">
+                    <label class="check-line" style="align-items:flex-start;">
+                        <input type="checkbox" name="confirm_replace_catalog" value="1" required>
+                        Bütün mövcud məhsulların silinəcəyini və yeni kataloqun yalnız demo məlumatlardan ibarət olacağını başa düşürəm.
+                    </label>
+                    <button type="submit" class="btn btn-primary">240 demo məhsulu yarat və kataloqu əvəz et</button>
+                </form>
+            </div>
+        <?php elseif ($tab === 'csv'): ?>
             <div class="two-col">
                 <div class="card">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;">
@@ -3643,7 +3973,7 @@ $flashes = pop_flashes();
                         </div>
                         <div>
                             <label class="lbl">Və ya CSV sətirlərini birbaşa bura yapışdır</label>
-                            <textarea name="csv_text" placeholder="store_slug,sku,title,price,old_price,url,image_url&#10;kontakt,KT-IP17-256,Apple iPhone 17 256GB,2319.00,2699.00,https://kontakt.az/,&#10;irshad,IR-IP17-256,Apple iPhone 17 256GB,2199.00,2499.00,https://irshad.az/,"></textarea>
+                            <textarea name="csv_text" placeholder="store_slug,sku,title,price,old_price,url,image_url&#10;store_slug,STORE-SKU,Real product name,actual_price,,https://store.example/product,"></textarea>
                         </div>
                         <label class="check-line">
                             <input type="checkbox" name="auto_link" value="1" checked>
@@ -3674,9 +4004,8 @@ $flashes = pop_flashes();
                 <div class="card">
                     <h2 style="margin:0 0 12px;font-size:18px;">CSV Formatı (Mütləq belə olmalıdır)</h2>
                     <div class="code-block">store_slug,sku,title,price,old_price,url,image_url
-kontakt,KT-IP17-256,Apple iPhone 17 256GB,2349.00,2799.00,https://kontakt.az/,
-irshad,IR-IP17-256,Apple iPhone 17 256GB,2219.00,2499.00,https://irshad.az/,
-bakuelectronics,BE-IP17-256,Apple iPhone 17 256GB,2299.00,,https://www.bakuelectronics.az/,</div>
+# Yalnız mağazadan yoxlanılmış real məlumatları daxil et.
+# Köhnə qiymət məlum deyilsə, boş saxla.</div>
                     <div class="table-wrap" style="margin-top:14px;">
                         <table class="data-table">
                             <thead><tr><th>Sütun</th><th>Məcburi?</th><th>Qeyd</th></tr></thead>
@@ -3690,18 +4019,6 @@ bakuelectronics,BE-IP17-256,Apple iPhone 17 256GB,2299.00,,https://www.bakuelect
                                 <tr><td><code>image_url</code></td><td>Xeyr</td><td>Şəkil linki (boş olsa avtomatik ikon çıxır)</td></tr>
                             </tbody>
                         </table>
-                    </div>
-                    <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);display:flex;gap:10px;flex-wrap:wrap;">
-                        <form method="post" onsubmit="return confirm('Bütün demo məhsullar silinsin?');">
-                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                            <input type="hidden" name="form_action" value="clear_demo">
-                            <button type="submit" class="btn btn-sm btn-danger">Demo məlumatları təmizlə</button>
-                        </form>
-                        <form method="post">
-                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                            <input type="hidden" name="form_action" value="reload_demo">
-                            <button type="submit" class="btn btn-sm">Demo məlumatları yenidən yüklə</button>
-                        </form>
                     </div>
                 </div>
             </div>
@@ -3855,7 +4172,6 @@ bakuelectronics,BE-IP17-256,Apple iPhone 17 256GB,2299.00,,https://www.bakuelect
                                     <td class="num">#<?= (int)$pr['id'] ?></td>
                                     <td>
                                         <a href="?page=product&id=<?= (int)$pr['id'] ?>" style="font-weight:600;"><?= e($pr['title']) ?></a>
-                                        <?php if (!empty($pr['is_demo'])): ?><span class="badge badge-muted" style="margin-left:6px;">demo</span><?php endif; ?>
                                         <?php if (!empty($pr['offers'])): ?>
                                             <div style="margin-top:4px;">
                                                 <?php foreach ($pr['offers'] as $ofItem): ?>
