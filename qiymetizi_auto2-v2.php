@@ -7,7 +7,7 @@
  * 1. Bu faylı C:\xampp\htdocs\qiymetizi.php (və ya C:\xampp\htdocs\qiymetizi\index.php) kimi yerləşdir.
  * 2. XAMPP Control Panel-də Apache və MySQL yanında Start bas.
  * 3. Brauzerdə aç: http://localhost/qiymetizi.php  (və ya http://localhost/qiymetizi/)
- * Baza (`qiymetizi`), bütün cədvəllər və 35 günlük demo tarixçə İLK AÇILIŞDA AVTOMATİK yaradılır!
+ * Baza (`qiymetizi`) və cədvəllər ilk açılışda avtomatik yaradılır; məhsullar yalnız real mənbələrdən idxal edilir.
  * Admin giriş: istifadəçi = admin | şifrə = admin123
  */
 
@@ -1777,11 +1777,7 @@ if ($action === 'download_sample_csv') {
         // UTF-8 BOM so Microsoft Excel displays Azerbaijani characters correctly
         fwrite($out, "\xEF\xBB\xBF");
         fputcsv($out, ['store_slug', 'sku', 'title', 'price', 'old_price', 'url', 'image_url'], ',', '"', '\\');
-        fputcsv($out, ['kontakt', 'KT-IP17-256', 'Apple iPhone 17 256GB', '2349.00', '2799.00', 'https://kontakt.az/', ''], ',', '"', '\\');
-        fputcsv($out, ['irshad', 'IR-IP17-256', 'Apple iPhone 17 256GB', '2219.00', '2499.00', 'https://irshad.az/', ''], ',', '"', '\\');
-        fputcsv($out, ['bakuelectronics', 'BE-IP17-256', 'Apple iPhone 17 256GB', '2299.00', '', 'https://www.bakuelectronics.az/', ''], ',', '"', '\\');
-        fputcsv($out, ['kontakt', 'KT-DEMO-ANKER', 'Anker Nano Power Bank 10000mAh 30W', '119.00', '149.00', 'https://kontakt.az/', ''], ',', '"', '\\');
-        fputcsv($out, ['irshad', 'IR-DEMO-ANKER', 'Anker Nano Power Bank 10000mAh 30W', '109.00', '139.00', 'https://irshad.az/', ''], ',', '"', '\\');
+        // Header-only template: never ship fabricated product names or prices.
         fclose($out);
     }
     exit;
@@ -2107,14 +2103,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('success', 'Təklif silindi.');
         }
         redirect_to('?page=admin&tab=products');
-    }
-
-    if ($postAction === 'clear_demo') {
-        $pdo->exec('DELETE FROM products WHERE is_demo = 1');
-        set_setting($pdo, 'seeded', '1');
-        invalidate_deal_cache($pdo);
-        flash('success', 'Demo məhsullar silindi. İndi öz real CSV faylını yükləyə bilərsən!');
-        redirect_to('?page=admin&tab=csv');
     }
 
 }
@@ -3548,7 +3536,6 @@ bakuelectronics,BE-IP17-256,Apple iPhone 17 256GB,2299.00,,https://www.bakuelect
                                     <td class="num">#<?= (int)$pr['id'] ?></td>
                                     <td>
                                         <a href="?page=product&id=<?= (int)$pr['id'] ?>" style="font-weight:600;"><?= e($pr['title']) ?></a>
-                                        <?php if (!empty($pr['is_demo'])): ?><span class="badge badge-muted" style="margin-left:6px;">demo</span><?php endif; ?>
                                         <?php if (!empty($pr['offers'])): ?>
                                             <div style="margin-top:4px;">
                                                 <?php foreach ($pr['offers'] as $ofItem): ?>
