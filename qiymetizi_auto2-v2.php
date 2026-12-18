@@ -1218,8 +1218,8 @@ function catalog_category_product_urls(string $categoryUrl, string $productRegex
             }
         }
         libxml_clear_errors();
-    } elseif (preg_match_all('#<a\\b[^>]*href=["\\']([^"\\']+)["\\']#i', $res['body'], $matches)) {
-        $hrefs = $matches[1];
+    } elseif (preg_match_all('~<a\\b[^>]*href\\s*=\\s*([^ >]+)~i', $res['body'], $matches)) {
+        $hrefs = array_map(static fn(string $href): string => trim($href, "\\\"'"), $matches[1]);
     }
 
     $found = [];
