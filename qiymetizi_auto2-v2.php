@@ -3336,7 +3336,7 @@ $flashes = pop_flashes();
                         </div>
                         <div>
                             <label class="lbl">Və ya CSV sətirlərini birbaşa bura yapışdır</label>
-                            <textarea name="csv_text" placeholder="store_slug,sku,title,price,old_price,url,image_url&#10;kontakt,KT-IP17-256,Apple iPhone 17 256GB,2319.00,2699.00,https://kontakt.az/,&#10;irshad,IR-IP17-256,Apple iPhone 17 256GB,2199.00,2499.00,https://irshad.az/,"></textarea>
+                            <textarea name="csv_text" placeholder="store_slug,sku,title,price,old_price,url,image_url&#10;store_slug,STORE-SKU,Real product name,actual_price,,https://store.example/product,"></textarea>
                         </div>
                         <label class="check-line">
                             <input type="checkbox" name="auto_link" value="1" checked>
@@ -3367,9 +3367,8 @@ $flashes = pop_flashes();
                 <div class="card">
                     <h2 style="margin:0 0 12px;font-size:18px;">CSV Formatı (Mütləq belə olmalıdır)</h2>
                     <div class="code-block">store_slug,sku,title,price,old_price,url,image_url
-kontakt,KT-IP17-256,Apple iPhone 17 256GB,2349.00,2799.00,https://kontakt.az/,
-irshad,IR-IP17-256,Apple iPhone 17 256GB,2219.00,2499.00,https://irshad.az/,
-bakuelectronics,BE-IP17-256,Apple iPhone 17 256GB,2299.00,,https://www.bakuelectronics.az/,</div>
+# Yalnız mağazadan yoxlanılmış real məlumatları daxil et.
+# Köhnə qiymət məlum deyilsə, boş saxla.</div>
                     <div class="table-wrap" style="margin-top:14px;">
                         <table class="data-table">
                             <thead><tr><th>Sütun</th><th>Məcburi?</th><th>Qeyd</th></tr></thead>
