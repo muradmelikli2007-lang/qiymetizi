@@ -480,9 +480,8 @@ function init_db(): PDO
         $stStore->execute($row);
     }
 
-    // Legacy demo records are removed once; new installations start with an empty, real-data-only catalog.
-    // Foreign keys cascade the related offers and price-history rows.
-    $pdo->exec('DELETE FROM products WHERE is_demo = 1');
+    // Demo catalogue records are intentionally preserved between requests.
+    // The admin-only demo reset action explicitly replaces the catalogue when requested.
     set_setting($pdo, 'seeded', '1');
 
     return $pdo;
