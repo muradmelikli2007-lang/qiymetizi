@@ -42,6 +42,6 @@ The admin panel includes a **Demo kataloq** tab. After backing up the `qiymetizi
 1. Open `http://localhost/qiymetizi/qiymetizi_auto2-v2.php?page=admin&tab=demo`.
 2. Sign in to the admin panel.
 3. Review the warning, tick the confirmation checkbox, and click **240 demo məhsulu yarat və kataloqu əvəz et**.
-4. The generator creates 60 smartphones, 60 laptops, 60 TVs and 60 washing machines, with specifications, sample AZN prices and simulated 14-day price history.
+4. The generator creates 60 smartphones, 60 laptops, 60 TVs and 60 washing machines, with specifications, sample AZN prices, three price offers per product and simulated 14-day price history.
 
-This action replaces the existing product catalogue and cascades deletion to related offers, price history and alerts. All generated records are marked as demo and shown under **Demo kataloq · real mağaza deyil**. They are not real retailer listings, stock or prices. Do not present the simulated prices as live offers.
+This action replaces the existing product catalogue and cascades deletion to related offers, price history and alerts. All generated records are marked as demo and compared across three separate simulated demo sources. None represents a real retailer. They are not real retailer listings, stock or prices. Do not present the simulated prices as live offers.
