@@ -1083,7 +1083,14 @@ function catalog_store_config(string $slug): ?array
         'soliton' => ['name' => 'Soliton', 'host' => 'soliton.az', 'base' => 'https://soliton.az', 'product_re' => '#\.html$#i',
             'why' => 'Diaqnostika qəti nəticə vermədi: yoxlanılan məhsul səhifəsində JSON-LD qiymət yox idi.'],
         'bakuelectronics' => ['name' => 'Baku Electronics', 'host' => 'bakuelectronics.az', 'base' => 'https://www.bakuelectronics.az', 'product_re' => '#/mehsul/#i', 'product_like' => '%/mehsul/%',
-            'why' => ''],
+            // Açıq kateqoriya səhifələri: hər sinxron dövründə növbəti 5 səhifə yoxlanılır.
+            'category_pages' => [
+                ['url' => 'https://www.bakuelectronics.az/catalog/smartfonlar-mobil-telefonlar?page={page}', 'pages' => 20],
+                ['url' => 'https://www.bakuelectronics.az/catalog/noutbuklar?page={page}', 'pages' => 12],
+                ['url' => 'https://www.bakuelectronics.az/catalog/televizorlar?page={page}', 'pages' => 6],
+                ['url' => 'https://www.bakuelectronics.az/catalog/boyuk-meiset-texnikasi/paltaryuyan-masinlar?page={page}', 'pages' => 4],
+            ],
+            'why' => ''];
     ];
     return $map[$slug] ?? null;
 }
@@ -1182,6 +1189,56 @@ function catalog_sitemap_urls(string $sitemapUrl, string $host, int $depth = 0):
         }
     }
     return array_values(array_unique($locs));
+}
+
+/**
+ * Kateqoriya səhifələrindən yalnız eyni mağazanın məhsul URL-lərini tapır.
+ * HTML/JSON-LD-dən qiymət uydurmur; qiymət ayrıca məhsul səhifəsindən oxunur.
+ */
+function catalog_category_product_urls(string $categoryUrl, string $productRegex, string $host, array $robots): array
+{
+    if (!catalog_allowed_url($categoryUrl, $host) || !catalog_path_allowed($categoryUrl, $robots)) {
+        return [];
+    }
+    $res = http_fetch_url($categoryUrl, 14);
+    if (!$res['ok']) {
+        return [];
+    }
+
+    $hrefs = [];
+    if (class_exists('DOMDocument') && class_exists('DOMXPath')) {
+        libxml_use_internal_errors(true);
+        $dom = new DOMDocument();
+        @$dom->loadHTML('<?xml encoding="utf-8" ?>' . $res['body']);
+        $xp = new DOMXPath($dom);
+        $nodes = @$xp->query('//a[@href]');
+        if ($nodes) {
+            foreach ($nodes as $node) {
+                $hrefs[] = (string)$node->getAttribute('href');
+            }
+        }
+        libxml_clear_errors();
+    } elseif (preg_match_all('#<a\\b[^>]*href=["\\']([^"\\']+)["\\']#i', $res['body'], $matches)) {
+        $hrefs = $matches[1];
+    }
+
+    $found = [];
+    foreach ($hrefs as $href) {
+        $href = html_entity_decode(trim((string)$href), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        if ($href === '' || str_starts_with($href, '#') || preg_match('#^(?:javascript:|mailto:|tel:)#i', $href)) {
+            continue;
+        }
+        $url = resolve_redirect_url($categoryUrl, $href);
+        if ($url === '' || !catalog_allowed_url($url, $host)) {
+            continue;
+        }
+        $url = preg_replace('/#.*$/', '', $url) ?? $url;
+        if (preg_match($productRegex, $url) !== 1 || !catalog_path_allowed($url, $robots)) {
+            continue;
+        }
+        $found[$url] = true;
+    }
+    return array_keys($found);
 }
 
 function catalog_product_from_html(string $html, string $pageUrl): ?array
@@ -1354,6 +1411,28 @@ function auto_sync_catalog(PDO $pdo, string $slug, int $limit = 30, int $maxSeco
         $urls = [];
         foreach (array_slice($sitemaps, 0, 20) as $sm) {
             $urls = array_merge($urls, catalog_sitemap_urls($sm, $cfg['host']));
+        }
+
+        // Sitemap məhsul URL-lərini vermirsə və ya natamamdırsa, açıq kateqoriya səhifələrindən növbəli kəşf et.
+        if (!empty($cfg['category_pages'])) {
+            $pageQueue = [];
+            foreach ($cfg['category_pages'] as $category) {
+                $pageCount = max(1, min(100, (int)($category['pages'] ?? 1)));
+                for ($pageNo = 1; $pageNo <= $pageCount; $pageNo++) {
+                    $pageQueue[] = str_replace('{page}', (string)$pageNo, (string)$category['url']);
+                }
+            }
+            $cursorKey = 'catalog_category_cursor_' . $slug;
+            $cursor = (int)get_setting($pdo, $cursorKey, '0');
+            if ($cursor < 0 || $cursor >= count($pageQueue)) $cursor = 0;
+            $batchSize = min(5, count($pageQueue));
+            for ($i = 0; $i < $batchSize; $i++) {
+                $categoryUrl = $pageQueue[($cursor + $i) % count($pageQueue)];
+                $urls = array_merge($urls, catalog_category_product_urls($categoryUrl, $cfg['product_re'], $cfg['host'], $robots));
+                usleep(max(CATALOG_DELAY_MS, (int)($robots['delay'] * 1000)) * 1000);
+            }
+            $nextCursor = ($cursor + $batchSize) % count($pageQueue);
+            set_setting($pdo, $cursorKey, (string)$nextCursor);
         }
         $urls = array_values(array_unique($urls));
         if ($cfg['product_re'] !== '') {
