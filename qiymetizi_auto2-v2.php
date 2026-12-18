@@ -480,11 +480,10 @@ function init_db(): PDO
         $stStore->execute($row);
     }
 
-    // Auto-seed demo data ONLY once on fresh installation
-    if (get_setting($pdo, 'seeded', '0') === '0') {
-        seed_demo_data($pdo);
-        set_setting($pdo, 'seeded', '1');
-    }
+    // Legacy demo records are removed once; new installations start with an empty, real-data-only catalog.
+    // Foreign keys cascade the related offers and price-history rows.
+    $pdo->exec('DELETE FROM products WHERE is_demo = 1');
+    set_setting($pdo, 'seeded', '1');
 
     return $pdo;
 }
@@ -527,386 +526,99 @@ function get_store_map(PDO $pdo): array
     return $map;
 }
 
-function seed_demo_data(PDO $pdo): void
-{
-    $storeMap = get_store_map($pdo);
-
-    $demoProducts = [
-        [
-            'title' => 'Apple iPhone 17 256GB',
-            'brand' => 'Apple',
-            'cat'   => ['smartfonlar', 'Smartfonlar', 'phone'],
-            'specs' => ['Ekran' => '6.3" OLED 120Hz', 'RAM' => '8 GB', 'Yaddaş' => '256 GB', 'Batareya' => '3850 mAh', 'Kamera' => '48 MP Dual'],
-            'desc'  => 'Demo məlumat — real CSV idxalı ilə aktual mağaza qiymətlərini yükləyə bilərsən.',
-            'offers' => [
-                ['kontakt', 'KT-IP17-256', 2399.00, 2799.00, 'fake', 2409.00],
-                ['irshad', 'IR-IP17-256', 2249.00, 2499.00, 'real', 2469.00],
-                ['bakuelectronics', 'BE-IP17-256', 2329.00, null, 'stable', 2335.00],
-            ],
-        ],
-        [
-            'title' => 'Samsung Galaxy S26 256GB',
-            'brand' => 'Samsung',
-            'cat'   => ['smartfonlar', 'Smartfonlar', 'phone'],
-            'specs' => ['Ekran' => '6.2" AMOLED 120Hz', 'RAM' => '12 GB', 'Yaddaş' => '256 GB', 'Batareya' => '4300 mAh', 'Kamera' => '50 MP Triple'],
-            'desc'  => 'Demo məlumat — Android flaqman duellosu və büdcə setup üçün daxil edilib.',
-            'offers' => [
-                ['kontakt', 'KT-GS26-256', 1949.00, 2199.00, 'real', 2169.00],
-                ['irshad', 'IR-GS26-256', 2099.00, 2450.00, 'fake', 2099.00],
-                ['bakuelectronics', 'BE-GS26-256', 1999.00, null, 'stable', 2009.00],
-            ],
-        ],
-        [
-            'title' => 'Apple iPhone 16 128GB',
-            'brand' => 'Apple',
-            'cat'   => ['smartfonlar', 'Smartfonlar', 'phone'],
-            'specs' => ['Ekran' => '6.1" OLED 60Hz', 'RAM' => '8 GB', 'Yaddaş' => '128 GB', 'Batareya' => '3561 mAh', 'Kamera' => '48 MP Dual'],
-            'desc'  => 'Demo məlumat.',
-            'offers' => [
-                ['kontakt', 'KT-IP16-128', 1789.00, null, 'stable', 1795.00],
-                ['irshad', 'IR-IP16-128', 1719.00, 1899.00, 'real', 1879.00],
-                ['bakuelectronics', 'BE-IP16-128', 1849.00, 2099.00, 'fake', 1839.00],
-            ],
-        ],
-        [
-            'title' => 'Samsung Galaxy S25 FE 256GB',
-            'brand' => 'Samsung',
-            'cat'   => ['smartfonlar', 'Smartfonlar', 'phone'],
-            'specs' => ['Ekran' => '6.7" AMOLED 120Hz', 'RAM' => '8 GB', 'Yaddaş' => '256 GB', 'Batareya' => '4700 mAh', 'Kamera' => '50 MP Triple'],
-            'desc'  => 'Demo məlumat.',
-            'offers' => [
-                ['kontakt', 'KT-S25FE-256', 1249.00, 1449.00, 'fake', 1249.00],
-                ['irshad', 'IR-S25FE-256', 1189.00, 1299.00, 'real', 1299.00],
-                ['bakuelectronics', 'BE-S25FE-256', 1219.00, null, 'stable', 1225.00],
-            ],
-        ],
-        [
-            'title' => 'Xiaomi Redmi Note 14 Pro 256GB',
-            'brand' => 'Xiaomi',
-            'cat'   => ['smartfonlar', 'Smartfonlar', 'phone'],
-            'specs' => ['Ekran' => '6.67" AMOLED 120Hz', 'RAM' => '8 GB', 'Yaddaş' => '256 GB', 'Batareya' => '5110 mAh', 'Kamera' => '200 MP'],
-            'desc'  => 'Demo məlumat — sərfəli büdcə seqmenti.',
-            'offers' => [
-                ['kontakt', 'KT-RN14P-256', 699.00, 799.00, 'real', 779.00],
-                ['irshad', 'IR-RN14P-256', 739.00, 849.00, 'fake', 739.00],
-                ['bakuelectronics', 'BE-RN14P-256', 719.00, null, 'stable', 725.00],
-            ],
-        ],
-        [
-            'title' => 'Apple AirPods Pro 2 (USB-C)',
-            'brand' => 'Apple',
-            'cat'   => ['qulaqliqlar', 'Qulaqlıqlar', 'headphones'],
-            'specs' => ['ANC' => 'Var (Aktiv)', 'Batareya' => '6s / 30s', 'Çip' => 'H2', 'Bağlantı' => 'Bluetooth 5.3'],
-            'desc'  => 'Demo məlumat.',
-            'offers' => [
-                ['kontakt', 'KT-APP2-USBC', 529.00, 629.00, 'fake', 535.00],
-                ['irshad', 'IR-APP2-USBC', 479.00, 549.00, 'real', 545.00],
-                ['bakuelectronics', 'BE-APP2-USBC', 499.00, null, 'stable', 505.00],
-            ],
-        ],
-        [
-            'title' => 'Samsung Galaxy Buds3 Pro',
-            'brand' => 'Samsung',
-            'cat'   => ['qulaqliqlar', 'Qulaqlıqlar', 'headphones'],
-            'specs' => ['ANC' => 'Var (Adaptive)', 'Batareya' => '6s / 26s', 'Müqavimət' => 'IP57', 'Bağlantı' => 'Bluetooth 5.4'],
-            'desc'  => 'Demo məlumat.',
-            'offers' => [
-                ['kontakt', 'KT-BUDS3P', 389.00, 449.00, 'real', 439.00],
-                ['irshad', 'IR-BUDS3P', 419.00, null, 'stable', 420.00],
-                ['bakuelectronics', 'BE-BUDS3P', 429.00, 499.00, 'fake', 425.00],
-            ],
-        ],
-        [
-            'title' => 'Sony WH-1000XM5',
-            'brand' => 'Sony',
-            'cat'   => ['qulaqliqlar', 'Qulaqlıqlar', 'headphones'],
-            'specs' => ['Tip' => 'Over-Ear', 'ANC' => 'Var (Pro)', 'Batareya' => '30 saat', 'Kodek' => 'LDAC'],
-            'desc'  => 'Demo məlumat.',
-            'offers' => [
-                ['kontakt', 'KT-XM5-BLK', 719.00, null, 'stable', 725.00],
-                ['irshad', 'IR-XM5-BLK', 669.00, 799.00, 'real', 769.00],
-                ['bakuelectronics', 'BE-XM5-BLK', 739.00, 869.00, 'fake', 735.00],
-            ],
-        ],
-        [
-            'title' => 'Anker PowerCore 20000mAh 65W',
-            'brand' => 'Anker',
-            'cat'   => ['powerbank-aksesuar', 'Powerbank & Aksesuar', 'battery'],
-            'specs' => ['Tutum' => '20000 mAh', 'Güc' => '65W PD', 'Portlar' => '2x USB-C, 1x USB-A'],
-            'desc'  => 'Demo məlumat — telefon və noutbuk üçün sürətli powerbank.',
-            'offers' => [
-                ['kontakt', 'KT-ANK-65W', 169.00, 199.00, 'real', 194.00],
-                ['irshad', 'IR-ANK-65W', 189.00, 229.00, 'fake', 185.00],
-                ['bakuelectronics', 'BE-ANK-65W', 179.00, null, 'stable', 180.00],
-            ],
-        ],
-        [
-            'title' => 'Baseus Bipow 20000mAh 20W',
-            'brand' => 'Baseus',
-            'cat'   => ['powerbank-aksesuar', 'Powerbank & Aksesuar', 'battery'],
-            'specs' => ['Tutum' => '20000 mAh', 'Güc' => '20W PD', 'Portlar' => 'USB-C, 2x USB-A'],
-            'desc'  => 'Demo məlumat.',
-            'offers' => [
-                ['kontakt', 'KT-BAS-20W', 69.00, null, 'stable', 71.00],
-                ['irshad', 'IR-BAS-20W', 59.00, 75.00, 'real', 73.00],
-                ['bakuelectronics', 'BE-BAS-20W', 64.00, null, 'stable', 65.00],
-            ],
-        ],
-        [
-            'title' => 'Apple Watch Series 10 46mm',
-            'brand' => 'Apple',
-            'cat'   => ['planset-saat', 'Planşet & Saat', 'watch'],
-            'specs' => ['Ekran' => '46mm OLED', 'Suya davamlılıq' => '50m', 'Batareya' => '18–36 saat'],
-            'desc'  => 'Demo məlumat.',
-            'offers' => [
-                ['kontakt', 'KT-AWS10-46', 949.00, 1099.00, 'fake', 955.00],
-                ['irshad', 'IR-AWS10-46', 889.00, 999.00, 'real', 979.00],
-                ['bakuelectronics', 'BE-AWS10-46', 929.00, null, 'stable', 935.00],
-            ],
-        ],
-        [
-            'title' => 'Samsung Galaxy Tab S10 FE 128GB',
-            'brand' => 'Samsung',
-            'cat'   => ['planset-saat', 'Planşet & Saat', 'watch'],
-            'specs' => ['Ekran' => '10.9" 90Hz', 'RAM' => '8 GB', 'Yaddaş' => '128 GB', 'Qələm' => 'S Pen daxil'],
-            'desc'  => 'Demo məlumat.',
-            'offers' => [
-                ['kontakt', 'KT-TABS10FE', 899.00, 999.00, 'real', 989.00],
-                ['irshad', 'IR-TABS10FE', 949.00, null, 'stable', 955.00],
-                ['bakuelectronics', 'BE-TABS10FE', 959.00, 1099.00, 'fake', 955.00],
-            ],
-        ],
-        [
-            'title' => 'Lenovo IdeaPad Slim 5 (16GB / 512GB)',
-            'brand' => 'Lenovo',
-            'cat'   => ['noutbuklar', 'Noutbuklar', 'laptop'],
-            'specs' => ['Prosessor' => 'Core i5-13420H', 'RAM' => '16 GB', 'SSD' => '512 GB', 'Ekran' => '15.6" IPS'],
-            'desc'  => 'Demo məlumat — tələbə və proqramlaşdırma üçün əlverişli.',
-            'offers' => [
-                ['kontakt', 'KT-LN-SLIM5', 1399.00, 1599.00, 'real', 1549.00],
-                ['irshad', 'IR-LN-SLIM5', 1479.00, null, 'stable', 1485.00],
-                ['bakuelectronics', 'BE-LN-SLIM5', 1519.00, 1749.00, 'fake', 1509.00],
-            ],
-        ],
-        [
-            'title' => 'Apple MacBook Air 13 M3 (16GB / 256GB)',
-            'brand' => 'Apple',
-            'cat'   => ['noutbuklar', 'Noutbuklar', 'laptop'],
-            'specs' => ['Prosessor' => 'Apple M3', 'RAM' => '16 GB', 'SSD' => '256 GB', 'Ekran' => '13.6" Liquid Retina'],
-            'desc'  => 'Demo məlumat.',
-            'offers' => [
-                ['kontakt', 'KT-MBA-M3-16', 2399.00, 2799.00, 'fake', 2409.00],
-                ['irshad', 'IR-MBA-M3-16', 2299.00, 2549.00, 'real', 2499.00],
-                ['bakuelectronics', 'BE-MBA-M3-16', 2349.00, null, 'stable', 2359.00],
-            ],
-        ],
-    ];
-
-    $insProd = $pdo->prepare(
-        'INSERT INTO products (title, slug, brand_id, category_id, image_url, specs_json, description, is_demo)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 1)'
-    );
-    $insOffer = $pdo->prepare(
-        'INSERT IGNORE INTO store_offers (product_id, store_id, sku, title, price, old_price, url, image_url, in_stock, last_checked_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NOW())'
-    );
-    $insHist = $pdo->prepare(
-        'INSERT INTO price_history (offer_id, price, old_price, recorded_at) VALUES (?, ?, ?, ?)'
-    );
-
-    foreach ($demoProducts as $p) {
-        $slug = slugify($p['title']);
-        $chk = $pdo->prepare('SELECT id FROM products WHERE slug = ? LIMIT 1');
-        $chk->execute([$slug]);
-        if ($chk->fetchColumn() !== false) {
-            continue;
-        }
-        $brandId = get_or_create_brand($pdo, $p['brand']);
-        $catId   = get_or_create_category($pdo, $p['cat'][0], $p['cat'][1], $p['cat'][2]);
-        $insProd->execute([
-            $p['title'],
-            $slug,
-            $brandId,
-            $catId,
-            '',
-            json_encode($p['specs'], JSON_UNESCAPED_UNICODE),
-            $p['desc'],
-        ]);
-        $prodId = (int)$pdo->lastInsertId();
-
-        foreach ($p['offers'] as $of) {
-            [$storeSlug, $sku, $currPrice, $oldPrice, $pattern, $baseHist] = $of;
-            if (!isset($storeMap[$storeSlug])) {
-                continue;
-            }
-            $storeId = (int)$storeMap[$storeSlug]['id'];
-            $url = $storeMap[$storeSlug]['base_url'];
-            $insOffer->execute([$prodId, $storeId, $sku, $p['title'], $currPrice, $oldPrice, $url, '']);
-            $offerId = (int)$pdo->lastInsertId();
-            if ($offerId === 0) {
-                continue;
-            }
-
-            // Deterministic 35-day daily price history
-            $seed = abs(crc32($sku));
-            for ($daysAgo = 34; $daysAgo >= 0; $daysAgo--) {
-                $dt = date('Y-m-d 10:00:00', strtotime("-{$daysAgo} days"));
-                $wave = (($seed + $daysAgo * 7) % 15) - 7; // -7 .. +7
-                if ($pattern === 'fake') {
-                    // Price stayed near current "discounted" price for 32 days, then old_price spiked!
-                    if ($daysAgo === 0) {
-                        $hp = $currPrice;
-                        $ho = $oldPrice;
-                    } elseif ($daysAgo <= 2) {
-                        $hp = round($baseHist + ($wave * 1.5), 2);
-                        $ho = $oldPrice;
-                    } else {
-                        $hp = round($baseHist + ($wave * 2.0), 2);
-                        $ho = null;
-                    }
-                } elseif ($pattern === 'real') {
-                    // Truly higher for most of the 35 days, genuinely dropped in the last 3 days!
-                    if ($daysAgo <= 2) {
-                        $hp = $currPrice;
-                        $ho = $oldPrice;
-                    } else {
-                        $hp = round($baseHist + ($wave * 2.5), 2);
-                        $ho = null;
-                    }
-                } else {
-                    $hp = ($daysAgo === 0) ? $currPrice : round($baseHist + ($wave * 1.2), 2);
-                    $ho = null;
-                }
-                if ($hp <= 0) {
-                    $hp = $currPrice;
-                }
-                $insHist->execute([$offerId, $hp, $ho, $dt]);
-            }
-        }
-    }
-}
-
-// ======================== SAXTA ENDİRİM DETEKTORU ========================
+// ======================== TARİXÇƏ ƏSASLI ENDİRİM YOXLAMASI ========================
 function analyze_discount(array $offer, array $history): array
 {
-    $price    = (float)$offer['price'];
-    $oldPrice = ($offer['old_price'] !== null && (float)$offer['old_price'] > 0) ? (float)$offer['old_price'] : null;
+    $price = (float)$offer['price'];
+    $oldPrice = ($offer['old_price'] !== null && (float)$offer['old_price'] > 0)
+        ? (float)$offer['old_price'] : null;
 
-    $allPrices  = [];
-    $prevPrices = [];
+    $allPrices = [];
+    $previousPrices = [];
     $n = count($history);
-    foreach ($history as $i => $h) {
-        $hp = (float)$h['price'];
-        $allPrices[] = $hp;
-        if ($i < $n - 1) {
-            $prevPrices[] = $hp;
-        }
+    foreach ($history as $i => $entry) {
+        $observed = (float)$entry['price'];
+        if ($observed <= 0) continue;
+        $allPrices[] = $observed;
+        if ($i < $n - 1) $previousPrices[] = $observed;
     }
-    if (empty($allPrices)) {
-        $allPrices[] = $price;
-    }
-    if (empty($prevPrices)) {
-        $prevPrices = $allPrices;
-    }
+    if (!$allPrices) $allPrices[] = $price;
+    if (!$previousPrices) $previousPrices = $allPrices;
 
-    $avg35    = array_sum($allPrices) / count($allPrices);
-    $min35    = min($allPrices);
-    $max35    = max($allPrices);
-    $prevAvg  = array_sum($prevPrices) / count($prevPrices);
-    $prevMax  = max($prevPrices);
-    $prevMin  = min($prevPrices);
+    $avg35 = array_sum($allPrices) / count($allPrices);
+    $min35 = min($allPrices);
+    $max35 = max($allPrices);
+    $prevAvg = array_sum($previousPrices) / count($previousPrices);
+    $prevMax = max($previousPrices);
+    $prevMin = min($previousPrices);
 
-    $claimedPct = 0.0;
-    if ($oldPrice !== null && $oldPrice > $price) {
-        $claimedPct = round((($oldPrice - $price) / $oldPrice) * 100, 1);
-    }
+    $claimedPct = ($oldPrice !== null && $oldPrice > $price)
+        ? round((($oldPrice - $price) / $oldPrice) * 100, 1) : 0.0;
     $realPct = ($prevAvg > 0) ? round((($prevAvg - $price) / $prevAvg) * 100, 1) : 0.0;
 
     $verdict = 'stable';
-    $label   = 'Stabil';
-    $color   = 'muted';
-    $reason  = 'Son 35 günlük qiymət tarixçəsində ciddi dəyişiklik yoxdur.';
+    $label = 'Stabil';
+    $color = 'muted';
+    $reason = 'Qiymətdə təsdiqlənmiş ciddi dəyişiklik yoxdur.';
 
-    if ($n < 3 && $oldPrice === null) {
-        $verdict = 'stable';
-        $label   = 'Yeni izləmə';
-        $color   = 'muted';
-        $reason  = 'Hələ kifayət qədər tarixçə toplanmayıb (CSV yeniləmələri ilə dəqiqləşəcək).';
-    } elseif ($oldPrice !== null && $oldPrice > $price) {
-        // Store claims a discount
-        if ($n >= 3 && ($oldPrice > $prevMax * 1.045 || ($realPct <= 1.8 && $claimedPct >= 7))) {
-            $verdict = 'fake';
-            $label   = 'Saxta endirim';
-            $color   = 'red';
-            if ($oldPrice > $prevMax * 1.045) {
-                $reason = sprintf(
-                    'Mağaza köhnə qiyməti %s göstərib, amma son 35 gündə maksimum qiymət %s olub. Real fərq cəmi %.1f%%-dir.',
-                    money($oldPrice),
-                    money($prevMax),
-                    $realPct
-                );
-            } else {
-                $reason = sprintf(
-                    'Elan olunan endirim %.1f%%-dir, lakin 35 günlük orta qiymət (%s) elə indiki qiymətə yaxındır (real fərq %.1f%%).',
-                    $claimedPct,
-                    money($prevAvg),
-                    $realPct
-                );
-            }
-        } elseif ($realPct >= 4.0 && $price <= $prevMin * 1.035) {
-            $verdict = 'real';
-            $label   = 'Real endirim';
-            $color   = 'green';
-            $reason  = sprintf(
-                '35 günlük orta qiymət (%s) ilə müqayisədə həqiqətən %.1f%% ucuzdur və minimum səviyyəyə düşüb.',
-                money($prevAvg),
-                $realPct
-            );
-        } elseif ($realPct >= 2.0) {
-            $verdict = 'partial';
-            $label   = 'Qismən endirim';
-            $color   = 'amber';
-            $reason  = sprintf(
-                'Mağaza %.1f%% endirim yazır; tarixçə ortasına (%s) görə real düşüş %.1f%%-dir.',
-                $claimedPct,
-                money($prevAvg),
-                $realPct
-            );
-        } else {
-            $verdict = 'suspicious';
-            $label   = 'Şübhəli';
-            $color   = 'red';
-            $reason  = sprintf(
-                'Endirim göstərilsə də (%s → %s), əvvəlki orta qiymətdən (%s) ciddi ucuz deyil.',
-                money($oldPrice),
-                money($price),
-                money($prevAvg)
-            );
-        }
-    } elseif ($n >= 3 && $prevAvg > 0 && $price > $prevAvg * 1.04) {
-        $verdict = 'high';
-        $label   = 'Bahalaşıb';
-        $color   = 'red';
-        $reason  = sprintf('Hazırkı qiymət 35 günlük ortadan (%s) %.1f%% bahadır.', money($prevAvg), abs($realPct));
-    } elseif ($n >= 3 && $prevAvg > 0 && $price <= $prevAvg * 0.95) {
+    // A store's crossed-out/old price is only a claim, never proof of a discount.
+    // Wait for at least 7 historical observations before judging a price movement.
+    if ($n < 7) {
+        $label = 'Yeni izləmə';
+        $reason = 'Endirimi yoxlamaq üçün ən azı 7 qiymət müşahidəsi lazımdır. Mağazanın köhnə qiyməti təkbaşına sübut sayılmır.';
+    } elseif ($oldPrice !== null && $oldPrice > $price
+        && $n >= 14 && $claimedPct >= 7
+        && $oldPrice > $prevMax * 1.045 && $realPct < 3.0) {
+        $verdict = 'fake';
+        $label = 'Saxta endirim ehtimalı';
+        $color = 'red';
+        $reason = sprintf(
+            'Mağazanın göstərdiyi köhnə qiymət (%s) ən azı 14 müşahidəlik tarixçədə görünməyib. Tarixçəyə görə real azalma %.1f%%-dir.',
+            money($oldPrice),
+            $realPct
+        );
+    } elseif ($realPct >= 5.0 && $price <= $prevMin * 1.02) {
         $verdict = 'real';
-        $label   = 'Əlverişli qiymət';
-        $color   = 'green';
-        $reason  = sprintf('Endirim etiketi olmasa da 35 günlük ortadan (%s) %.1f%% aşağıdır.', money($prevAvg), $realPct);
+        $label = 'Tarixçə ilə təsdiqlənən endirim';
+        $color = 'green';
+        $reason = sprintf(
+            'Cari qiymət əvvəlki müşahidələrin ortalamasından %.1f%% aşağıdır və əvvəlki minimuma yaxındır.',
+            $realPct
+        );
+    } elseif ($oldPrice !== null && $oldPrice > $price && $realPct >= 3.0) {
+        $verdict = 'partial';
+        $label = 'Qismən endirim';
+        $color = 'amber';
+        $reason = sprintf('Mağazanın elan etdiyi %.1f%% endirimin yalnız bir hissəsi qiymət tarixçəsində təsdiqlənir (faktiki fərq %.1f%%).', $claimedPct, $realPct);
+    } elseif ($oldPrice !== null && $oldPrice > $price && $n >= 14 && $claimedPct >= 7) {
+        $verdict = 'suspicious';
+        $label = 'Endirim təsdiqlənməyib';
+        $color = 'red';
+        $reason = sprintf('Mağazanın elan etdiyi %.1f%% endirim 14 günlük müşahidə ilə təsdiqlənmir.', $claimedPct);
+    } elseif ($prevAvg > 0 && $price <= $prevAvg * 0.95) {
+        $verdict = 'real';
+        $label = 'Əlverişli qiymət';
+        $color = 'green';
+        $reason = sprintf('Cari qiymət əvvəlki müşahidələrin ortalamasından %.1f%% aşağıdır.', $realPct);
+    } elseif ($prevAvg > 0 && $price > $prevAvg * 1.04) {
+        $verdict = 'high';
+        $label = 'Bahalaşıb';
+        $color = 'red';
+        $reason = sprintf('Cari qiymət əvvəlki müşahidələrin ortalamasından %.1f%% bahadır.', abs($realPct));
     }
 
     return [
-        'verdict'     => $verdict,
-        'label'       => $label,
-        'color'       => $color,
-        'reason'      => $reason,
+        'verdict' => $verdict,
+        'label' => $label,
+        'color' => $color,
+        'reason' => $reason,
         'claimed_pct' => $claimedPct,
-        'real_pct'    => $realPct,
-        'avg_35'      => round($avg35, 2),
-        'prev_avg'    => round($prevAvg, 2),
-        'min_35'      => round($min35, 2),
-        'max_35'      => round($max35, 2),
-        'days_count'  => $n,
+        'real_pct' => $realPct,
+        'avg_35' => round($avg35, 2),
+        'prev_avg' => round($prevAvg, 2),
+        'min_35' => round($min35, 2),
+        'max_35' => round($max35, 2),
+        'days_count' => $n,
     ];
 }
 
@@ -2405,13 +2117,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect_to('?page=admin&tab=csv');
     }
 
-    if ($postAction === 'reload_demo') {
-        seed_demo_data($pdo);
-        set_setting($pdo, 'seeded', '1');
-        invalidate_deal_cache($pdo);
-        flash('success', 'Demo məhsullar və 35 günlük tarixçə yenidən yükləndi.');
-        redirect_to('?page=admin&tab=products');
-    }
 }
 
 // ======================== MƏLUMATLAR VƏ ROUTING ========================
@@ -3690,18 +3395,6 @@ bakuelectronics,BE-IP17-256,Apple iPhone 17 256GB,2299.00,,https://www.bakuelect
                                 <tr><td><code>image_url</code></td><td>Xeyr</td><td>Şəkil linki (boş olsa avtomatik ikon çıxır)</td></tr>
                             </tbody>
                         </table>
-                    </div>
-                    <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);display:flex;gap:10px;flex-wrap:wrap;">
-                        <form method="post" onsubmit="return confirm('Bütün demo məhsullar silinsin?');">
-                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                            <input type="hidden" name="form_action" value="clear_demo">
-                            <button type="submit" class="btn btn-sm btn-danger">Demo məlumatları təmizlə</button>
-                        </form>
-                        <form method="post">
-                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                            <input type="hidden" name="form_action" value="reload_demo">
-                            <button type="submit" class="btn btn-sm">Demo məlumatları yenidən yüklə</button>
-                        </form>
                     </div>
                 </div>
             </div>
