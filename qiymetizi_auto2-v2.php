@@ -577,10 +577,20 @@ function seed_demo_catalog(PDO $pdo): int
         $pdo->exec('DELETE FROM brands');
         $pdo->exec('DELETE FROM categories');
 
-        $pdo->exec("INSERT INTO stores (slug, name, base_url, color)
-            VALUES ('demo-kataloq', 'Demo kataloq · real mağaza deyil', 'http://localhost', '#7657D6')
+        $demoStores = [
+            ['demo-kataloq-a', 'Demo mağaza A · real deyil', '#7657D6'],
+            ['demo-kataloq-b', 'Demo mağaza B · real deyil', '#0E9F86'],
+            ['demo-kataloq-c', 'Demo mağaza C · real deyil', '#D97736'],
+        ];
+        $storeIds = [];
+        $storeUpsert = $pdo->prepare("INSERT INTO stores (slug, name, base_url, color) VALUES (?, ?, 'http://localhost', ?)
             ON DUPLICATE KEY UPDATE name = VALUES(name), color = VALUES(color)");
-        $storeId = (int)$pdo->query("SELECT id FROM stores WHERE slug = 'demo-kataloq'")->fetchColumn();
+        foreach ($demoStores as $demoStore) {
+            $storeUpsert->execute($demoStore);
+            $findStore = $pdo->prepare('SELECT id FROM stores WHERE slug = ? LIMIT 1');
+            $findStore->execute([$demoStore[0]]);
+            $storeIds[] = (int)$findStore->fetchColumn();
+        }
 
         $insertProduct = $pdo->prepare('INSERT INTO products
             (title, slug, brand_id, category_id, image_url, specs_json, description, is_demo)
@@ -670,20 +680,28 @@ function seed_demo_catalog(PDO $pdo): int
                     $insertProduct->execute([$title, $slug, $brandId, $categoryId, '', json_encode($specs, JSON_UNESCAPED_UNICODE), $description]);
                     $productId = (int)$pdo->lastInsertId();
 
-                    $sku = 'DEMO-' . strtoupper(substr($type, 0, 3)) . '-' . str_pad((string)$n, 3, '0', STR_PAD_LEFT);
-                    $insertOffer->execute([$productId, $storeId, $sku, $title, $price, $oldPrice, '', '']);
-                    $offerId = (int)$pdo->lastInsertId();
+                    $storePriceFactors = [0.98, 1.00, 1.035];
+                    foreach ($storeIds as $storeIndex => $demoStoreId) {
+                        $offerPrice = round($price * $storePriceFactors[$storeIndex], 2);
+                        $offerOldPrice = $oldPrice !== null
+                            ? round($offerPrice * ($scenario === 1 ? 1.12 : 1.25), 2)
+                            : null;
+                        $storeLetter = chr(65 + $storeIndex);
+                        $sku = 'DEMO-' . strtoupper(substr($type, 0, 3)) . '-' . str_pad((string)$n, 3, '0', STR_PAD_LEFT) . '-' . $storeLetter;
+                        $insertOffer->execute([$productId, $demoStoreId, $sku, $title, $offerPrice, $offerOldPrice, '', '']);
+                        $offerId = (int)$pdo->lastInsertId();
 
-                    for ($day = 13; $day >= 0; $day--) {
-                        if ($scenario === 1 && $day > 0) {
-                            $historyPrice = round($price / 0.90, 2);
-                        } elseif ($scenario === 0) {
-                            $historyPrice = round($price * (1 + ((($day % 3) - 1) * 0.003)), 2);
-                        } else {
-                            $historyPrice = $price;
+                        for ($day = 13; $day >= 0; $day--) {
+                            if ($scenario === 1 && $day > 0) {
+                                $historyPrice = round($offerPrice / 0.90, 2);
+                            } elseif ($scenario === 0) {
+                                $historyPrice = round($offerPrice * (1 + ((($day % 3) - 1) * 0.003)), 2);
+                            } else {
+                                $historyPrice = $offerPrice;
+                            }
+                            $recordedAt = date('Y-m-d H:i:s', time() - ($day * 86400));
+                            $insertHistory->execute([$offerId, $historyPrice, $offerOldPrice, $recordedAt]);
                         }
-                        $recordedAt = date('Y-m-d H:i:s', time() - ($day * 86400));
-                        $insertHistory->execute([$offerId, $historyPrice, $oldPrice, $recordedAt]);
                     }
                     $created++;
                 }
@@ -3646,7 +3664,7 @@ $flashes = pop_flashes();
                 <h2 style="margin:0 0 10px;font-size:22px;">240 məhsullu demo kataloq yarat</h2>
                 <p style="color:var(--muted);line-height:1.7;margin:0 0 18px;">
                     Hər kateqoriyada 60 məhsul yaradılır. Məhsul kartları texniki göstəricilər, AZN qiymətləri, endirim ssenariləri və 14 günlük nümunə qiymət tarixçəsi ilə doldurulur.
-                    Bütün təkliflər ayrıca “Demo kataloq · real mağaza deyil” mənbəyində göstərilir.
+                    Hər məhsul üç ayrı demo mənbədə fərqli qiymətlə göstərilir; heç biri real mağaza deyil.
                 </p>
                 <div class="stats-row" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:20px;">
                     <div class="stat-box"><div class="k">Smartfon</div><div class="v num">60</div></div>
