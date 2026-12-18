@@ -1271,6 +1271,154 @@ function import_csv_content(PDO $pdo, string $rawCsv, bool $autoLink = true): ar
     return $report;
 }
 
+
+/**
+ * Rəsmi API / JSON / XML feed inteqrasiyası.
+ * Token heç vaxt bazada saxlanmır: yalnız adminin konkret sinxron sorğusunda istifadə olunur.
+ */
+function integration_store_names(): array
+{
+    return [
+        'kontakt' => 'Kontakt Home',
+        'irshad' => 'İrşad',
+        'bytelecom' => 'Bytelecom',
+        'soliton' => 'Soliton',
+        'bakuelectronics' => 'Baku Electronics',
+    ];
+}
+
+function integration_get_config(PDO $pdo, string $slug): array
+{
+    $raw = get_setting($pdo, 'integration_' . $slug, '');
+    $cfg = json_decode($raw, true);
+    return is_array($cfg) ? $cfg : [];
+}
+
+function integration_path_value(mixed $data, string $path): mixed
+{
+    $path = trim($path);
+    if ($path === '' || $path === '$') return $data;
+    $path = preg_replace('/^\$\.?/', '', $path) ?? $path;
+    foreach (preg_split('/[.\/]/', $path) ?: [] as $part) {
+        if ($part === '') continue;
+        if (is_array($data) && array_key_exists($part, $data)) {
+            $data = $data[$part];
+        } elseif (is_array($data) && ctype_digit($part) && array_key_exists((int)$part, $data)) {
+            $data = $data[(int)$part];
+        } else {
+            return null;
+        }
+    }
+    return $data;
+}
+
+function integration_import_feed(PDO $pdo, string $slug, string $token = ''): array
+{
+    $report = ['inserted' => 0, 'updated' => 0, 'skipped' => 0, 'errors' => []];
+    $cfg = integration_get_config($pdo, $slug);
+    $endpoint = trim((string)($cfg['endpoint'] ?? ''));
+    if ($endpoint === '' || !is_public_http_url($endpoint)) {
+        $report['errors'][] = 'Əvvəlcə düzgün, açıq HTTPS/HTTP API və ya feed URL-i yadda saxla.';
+        return $report;
+    }
+    $headers = ['Accept: application/json, application/xml, text/xml;q=0.9, */*;q=0.8'];
+    $headerName = trim((string)($cfg['auth_header'] ?? 'Authorization'));
+    $prefix = (string)($cfg['auth_prefix'] ?? 'Bearer');
+    if ($token !== '') {
+        if (!preg_match('/^[A-Za-z0-9-]{1,64}$/', $headerName)) {
+            $report['errors'][] = 'Auth header adı düzgün deyil.';
+            return $report;
+        }
+        $headers[] = $headerName . ': ' . ($prefix !== '' ? $prefix . ' ' : '') . trim($token);
+    }
+    $res = http_fetch_url($endpoint, 25, true, $headers);
+    if (!$res['ok']) {
+        $report['errors'][] = 'Feed/API sorğusu alınmadı: ' . $res['error'];
+        return $report;
+    }
+    $format = strtolower((string)($cfg['format'] ?? 'json'));
+    if ($format === 'xml') {
+        if (!function_exists('simplexml_load_string')) {
+            $report['errors'][] = 'XML oxumaq üçün PHP SimpleXML extension aktiv olmalıdır.';
+            return $report;
+        }
+        libxml_use_internal_errors(true);
+        $xml = simplexml_load_string($res['body'], 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOCDATA);
+        if (!$xml) {
+            $report['errors'][] = 'XML cavabı oxunmadı; XML formatını və feed URL-ni yoxla.';
+            return $report;
+        }
+        $data = json_decode(json_encode($xml, JSON_INVALID_UTF8_SUBSTITUTE), true);
+        if (!is_array($data)) $data = [];
+    } else {
+        $data = json_decode($res['body'], true);
+        if (!is_array($data)) {
+            $report['errors'][] = 'JSON cavabı düzgün deyil. API-nin JSON qaytardığını yoxla.';
+            return $report;
+        }
+    }
+    $itemsPath = trim((string)($cfg['items_path'] ?? ''));
+    $items = $itemsPath !== '' ? integration_path_value($data, $itemsPath) : $data;
+    if (is_array($items) && isset($items['item']) && is_array($items['item'])) $items = $items['item'];
+    if (is_array($items) && isset($items['product']) && is_array($items['product'])) $items = $items['product'];
+    if (!is_array($items)) {
+        $report['errors'][] = 'Məhsul siyahısı tapılmadı. Items path sahəsini yoxla (məs: data.products).';
+        return $report;
+    }
+    // Tək məhsul obyektini bir elementli siyahıya çevir.
+    if (isset($items['title']) || isset($items['name']) || isset($items['sku'])) $items = [$items];
+    $fields = is_array($cfg['fields'] ?? null) ? $cfg['fields'] : [];
+    $map = [
+        'sku' => (string)($fields['sku'] ?? 'sku'),
+        'title' => (string)($fields['title'] ?? 'title'),
+        'price' => (string)($fields['price'] ?? 'price'),
+        'old_price' => (string)($fields['old_price'] ?? 'old_price'),
+        'url' => (string)($fields['url'] ?? 'url'),
+        'image' => (string)($fields['image'] ?? 'image'),
+        'brand' => (string)($fields['brand'] ?? 'brand'),
+        'stock' => (string)($fields['stock'] ?? 'in_stock'),
+    ];
+    $count = 0;
+    foreach ($items as $row) {
+        if (!is_array($row)) { $report['skipped']++; continue; }
+        $value = [];
+        foreach ($map as $key => $fieldPath) $value[$key] = integration_path_value($row, $fieldPath);
+        $title = trim(is_scalar($value['title']) ? (string)$value['title'] : '');
+        $price = parse_price(is_scalar($value['price']) ? (string)$value['price'] : '');
+        if ($title === '' || $price === null) { $report['skipped']++; continue; }
+        $url = is_scalar($value['url']) ? safe_url((string)$value['url']) : '';
+        $sku = trim(is_scalar($value['sku']) ? (string)$value['sku'] : '');
+        if ($sku === '') $sku = 'FEED-' . substr(sha1($title . '|' . $url), 0, 32);
+        $brand = is_scalar($value['brand']) ? trim((string)$value['brand']) : '';
+        $image = is_scalar($value['image']) ? safe_url((string)$value['image']) : '';
+        $oldPrice = is_scalar($value['old_price']) ? parse_price((string)$value['old_price']) : null;
+        $stockRaw = strtolower(trim(is_scalar($value['stock']) ? (string)$value['stock'] : ''));
+        $inStock = !in_array($stockRaw, ['0', 'false', 'no', 'outofstock', 'out_of_stock', 'soldout', 'sold_out'], true) ? 1 : 0;
+        $item = [
+            'sku' => mb_substr($sku, 0, 120),
+            'title' => mb_substr($title, 0, 255),
+            'price' => $price,
+            'old_price' => ($oldPrice !== null && $oldPrice > $price) ? $oldPrice : null,
+            'url' => $url !== '' ? $url : $endpoint,
+            'image' => $image,
+            'brand' => $brand,
+            'in_stock' => $inStock,
+        ];
+        try {
+            $status = catalog_save_offer($pdo, $slug, $item);
+            if ($status === 'inserted') $report['inserted']++;
+            elseif ($status === 'updated') $report['updated']++;
+            else { $report['skipped']++; if (count($report['errors']) < 10) $report['errors'][] = $status; }
+        } catch (Throwable $e) {
+            $report['skipped']++;
+            if (count($report['errors']) < 10) $report['errors'][] = 'Məhsul yazılmadı: ' . $e->getMessage();
+        }
+        if (++$count >= 2000) break;
+    }
+    if ($count === 0) $report['errors'][] = 'Feed-də uyğun məhsul qeydi tapılmadı.';
+    return $report;
+}
+
 // ======================== AVTOMATIK KATALOQ İDXALI ========================
 // Yalnız açıq məhsul səhifələrindəki schema.org Product/Offer məlumatlarını oxuyur.
 // CAPTCHA, login, anti-bot və ya robots.txt məhdudiyyətlərini keçməyə çalışmır.
@@ -1809,7 +1957,7 @@ function resolve_redirect_url(string $baseUrl, string $location): string
     return $scheme . '://' . $host . $dir . $loc;
 }
 
-function http_fetch_url(string $url, int $timeout = 12, bool $checkPublic = true): array
+function http_fetch_url(string $url, int $timeout = 12, bool $checkPublic = true, array $extraHeaders = []): array
 {
     if (!function_exists('curl_init')) {
         return ['ok' => false, 'code' => 0, 'body' => '', 'error' => 'XAMPP PHP-də cURL aktiv deyil (php.ini → extension=curl).'];
@@ -1833,7 +1981,7 @@ function http_fetch_url(string $url, int $timeout = 12, bool $checkPublic = true
             CURLOPT_TIMEOUT        => $timeout,
             CURLOPT_CONNECTTIMEOUT => 6,
             CURLOPT_USERAGENT      => 'QiymetIziBot/1.0 (+local price checker)',
-            CURLOPT_HTTPHEADER     => ['Accept: text/html,application/xhtml+xml', 'Accept-Language: az,en;q=0.8'],
+            CURLOPT_HTTPHEADER     => array_merge(['Accept: text/html,application/xhtml+xml,application/json,application/xml,text/xml', 'Accept-Language: az,en;q=0.8'], $extraHeaders),
             CURLOPT_SSL_VERIFYPEER => $verifySsl,
             CURLOPT_SSL_VERIFYHOST => $verifySsl ? 2 : 0,
             CURLOPT_HEADERFUNCTION => function ($ch, string $header) use (&$location): int {
@@ -2178,6 +2326,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
         redirect_to('?page=admin&tab=demo');
+    }
+
+    if ($postAction === 'save_integration') {
+        $slug = (string)($_POST['integration_store'] ?? '');
+        if (!isset(integration_store_names()[$slug])) {
+            flash('error', 'Mağaza seçimi düzgün deyil.');
+            redirect_to('?page=admin&tab=integrations');
+        }
+        $endpoint = trim((string)($_POST['integration_endpoint'] ?? ''));
+        $format = strtolower((string)($_POST['integration_format'] ?? 'json'));
+        $itemsPath = trim((string)($_POST['integration_items_path'] ?? ''));
+        $authHeader = trim((string)($_POST['integration_auth_header'] ?? 'Authorization'));
+        $authPrefix = trim((string)($_POST['integration_auth_prefix'] ?? 'Bearer'));
+        $fields = [];
+        foreach (['sku','title','price','old_price','url','image','brand','stock'] as $field) {
+            $fields[$field] = trim((string)($_POST['field_' . $field] ?? ''));
+        }
+        if ($endpoint !== '' && (!is_public_http_url($endpoint) || !in_array(strtolower((string)parse_url($endpoint, PHP_URL_SCHEME)), ['https','http'], true))) {
+            flash('error', 'API/Feed URL açıq HTTP(S) ünvanı olmalıdır; lokal şəbəkə ünvanı qəbul edilmir.');
+        } elseif (!in_array($format, ['json','xml'], true) || !preg_match('/^[A-Za-z0-9-]{1,64}$/', $authHeader)) {
+            flash('error', 'Format və ya autentifikasiya header-i düzgün deyil.');
+        } else {
+            $config = ['endpoint'=>$endpoint,'format'=>$format,'items_path'=>$itemsPath,'auth_header'=>$authHeader,'auth_prefix'=>$authPrefix,'fields'=>$fields];
+            set_setting($pdo, 'integration_' . $slug, json_encode($config, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            flash('success', integration_store_names()[$slug] . ' inteqrasiya parametrləri yadda saxlanıldı. API tokeni təhlükəsizlik üçün saxlanılmadı.');
+        }
+        redirect_to('?page=admin&tab=integrations&store=' . rawurlencode($slug));
+    }
+
+    if ($postAction === 'sync_integration') {
+        $slug = (string)($_POST['integration_store'] ?? '');
+        if (!isset(integration_store_names()[$slug])) {
+            flash('error', 'Mağaza seçimi düzgün deyil.');
+            redirect_to('?page=admin&tab=integrations');
+        }
+        $token = trim((string)($_POST['integration_token'] ?? ''));
+        set_time_limit(90);
+        $rep = integration_import_feed($pdo, $slug, $token);
+        invalidate_deal_cache($pdo);
+        $_SESSION['last_integration_report'] = $rep;
+        $msg = 'Feed idxalı: ' . $rep['inserted'] . ' yeni, ' . $rep['updated'] . ' yenilənən, ' . $rep['skipped'] . ' buraxılan.';
+        flash(empty($rep['errors']) ? 'success' : 'error', $msg);
+        redirect_to('?page=admin&tab=integrations&store=' . rawurlencode($slug));
     }
 
     if ($postAction === 'sync_catalog') {
@@ -3630,7 +3821,7 @@ $flashes = pop_flashes();
         </div>
     <?php else:
         $tab = (string)($_GET['tab'] ?? 'csv');
-        if (!in_array($tab, ['csv', 'scraper', 'products', 'alerts', 'demo'], true)) {
+        if (!in_array($tab, ['csv', 'scraper', 'integrations', 'products', 'alerts', 'demo'], true)) {
             $tab = 'csv';
         }
         $lastCsv = $_SESSION['last_csv_report'] ?? null;
@@ -3650,12 +3841,86 @@ $flashes = pop_flashes();
         <div class="tabs">
             <a href="?page=admin&tab=csv" class="<?= $tab === 'csv' ? 'active' : '' ?>">CSV İdxalı</a>
             <a href="?page=admin&tab=scraper" class="<?= $tab === 'scraper' ? 'active' : '' ?>">Canlı Skreyper</a>
+            <a href="?page=admin&tab=integrations" class="<?= $tab === 'integrations' ? 'active' : '' ?>">Mağaza API-ləri</a>
             <a href="?page=admin&tab=products" class="<?= $tab === 'products' ? 'active' : '' ?>">Məhsullar & Bağlama</a>
             <a href="?page=admin&tab=alerts" class="<?= $tab === 'alerts' ? 'active' : '' ?>">Alarmlar & Jurnallar</a>
             <a href="?page=admin&tab=demo" class="<?= $tab === 'demo' ? 'active' : '' ?>">Demo kataloq</a>
         </div>
 
-        <?php if ($tab === 'demo'): ?>
+        <?php if ($tab === 'integrations'): ?>
+            <?php
+                $integrationNames = integration_store_names();
+                $selectedIntegration = (string)($_GET['store'] ?? 'kontakt');
+                if (!isset($integrationNames[$selectedIntegration])) $selectedIntegration = 'kontakt';
+                $integrationCfg = integration_get_config($pdo, $selectedIntegration);
+                $integrationReport = $_SESSION['last_integration_report'] ?? null;
+                unset($_SESSION['last_integration_report']);
+                $integrationFields = $integrationCfg['fields'] ?? [];
+            ?>
+            <div class="card" style="margin-bottom:16px;">
+                <h2 style="margin:0 0 8px;font-size:20px;">Rəsmi API və XML/JSON Feed bağlantıları</h2>
+                <p style="margin:0;color:var(--muted);font-size:13.5px;line-height:1.7;">
+                    Mağaza API və ya məhsul feed-i təqdim etdikdə burada qoş. Parametrlər saxlanılır, API tokeni isə təhlükəsizlik üçün bazaya yazılmır — hər sinxronizasiya zamanı ayrıca daxil edilir.
+                    Bu modul ümumi JSON/XML feed formatını dəstəkləyir; mağazanın xüsusi API autentifikasiyası və cavab formatı olduqda adapter uyğunlaşdırılmalıdır.
+                </p>
+            </div>
+            <div class="card" style="margin-bottom:16px;">
+                <form method="get" style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;">
+                    <input type="hidden" name="page" value="admin"><input type="hidden" name="tab" value="integrations">
+                    <div style="min-width:240px;flex:1;">
+                        <label class="lbl">Mağaza seç</label>
+                        <select name="store" onchange="this.form.submit()">
+                            <?php foreach ($integrationNames as $slug => $storeName): ?>
+                                <option value="<?= e($slug) ?>" <?= $selectedIntegration === $slug ? 'selected' : '' ?>><?= e($storeName) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <button class="btn btn-sm" type="submit">Aç</button>
+                </form>
+            </div>
+            <div class="two-col">
+                <div class="card">
+                    <h3 style="margin:0 0 14px;font-size:17px;"><?= e($integrationNames[$selectedIntegration]) ?> — bağlantı parametrləri</h3>
+                    <form method="post" style="display:flex;flex-direction:column;gap:10px;">
+                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                        <input type="hidden" name="form_action" value="save_integration">
+                        <input type="hidden" name="integration_store" value="<?= e($selectedIntegration) ?>">
+                        <div><label class="lbl">API / JSON / XML Feed URL</label><input type="url" name="integration_endpoint" value="<?= e($integrationCfg['endpoint'] ?? '') ?>" placeholder="https://store.example/api/products"></div>
+                        <div><label class="lbl">Cavab formatı</label><select name="integration_format"><option value="json" <?= ($integrationCfg['format'] ?? 'json') === 'json' ? 'selected' : '' ?>>JSON</option><option value="xml" <?= ($integrationCfg['format'] ?? '') === 'xml' ? 'selected' : '' ?>>XML</option></select></div>
+                        <div><label class="lbl">Məhsul siyahısının yolu (Items path)</label><input name="integration_items_path" value="<?= e($integrationCfg['items_path'] ?? '') ?>" placeholder="data.products — root siyahıdırsa boş saxla"></div>
+                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                            <div><label class="lbl">Auth header adı</label><input name="integration_auth_header" value="<?= e($integrationCfg['auth_header'] ?? 'Authorization') ?>"></div>
+                            <div><label class="lbl">Token prefiksi</label><input name="integration_auth_prefix" value="<?= e($integrationCfg['auth_prefix'] ?? 'Bearer') ?>" placeholder="Bearer və ya boş"></div>
+                        </div>
+                        <div style="font-weight:650;margin-top:6px;">Məhsul sahələrinin uyğunlaşdırılması</div>
+                        <p style="margin:-5px 0 4px;color:var(--muted);font-size:12px;">API cavabındakı sahə adlarını yaz. Məsələn: product.name və ya product.price.</p>
+                        <?php foreach (['sku'=>'SKU / ID','title'=>'Məhsul adı','price'=>'Cari qiymət','old_price'=>'Köhnə qiymət','url'=>'Məhsul linki','image'=>'Şəkil linki','brand'=>'Brend','stock'=>'Stok statusu'] as $fieldKey => $fieldLabel): ?>
+                            <div><label class="lbl"><?= e($fieldLabel) ?></label><input name="field_<?= e($fieldKey) ?>" value="<?= e($integrationFields[$fieldKey] ?? $fieldKey) ?>" placeholder="<?= e($fieldKey) ?>"></div>
+                        <?php endforeach; ?>
+                        <button class="btn btn-primary" type="submit">Parametrləri yadda saxla</button>
+                    </form>
+                </div>
+                <div class="card">
+                    <h3 style="margin:0 0 10px;font-size:17px;">Canlı məlumatları idxal et</h3>
+                    <p style="color:var(--muted);font-size:13px;line-height:1.7;">Əvvəlcə soldakı parametrləri yadda saxla. Sonra API token tələb olunursa daxil et və bağlantını yoxlayıb məhsulları bazaya idxal et. Qiymət yenilənəndə tarixçə də saxlanılır.</p>
+                    <form method="post" style="display:flex;flex-direction:column;gap:10px;">
+                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                        <input type="hidden" name="form_action" value="sync_integration">
+                        <input type="hidden" name="integration_store" value="<?= e($selectedIntegration) ?>">
+                        <div><label class="lbl">API token / Bearer key (məcburi deyilsə boş saxla)</label><input type="password" name="integration_token" autocomplete="off" placeholder="Bu sorğu üçün token"></div>
+                        <label class="check-line"><input type="checkbox" required> Bu mağazanın API/feed məlumatlarını istifadə etmək və göstərmək üçün icazəm var.</label>
+                        <button class="btn btn-primary" type="submit">Bağlantını yoxla və məhsulları idxal et</button>
+                    </form>
+                    <div style="margin-top:14px;padding:12px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;font-size:12.5px;line-height:1.7;">
+                        <strong>Qeyd:</strong> Hər sinxronizasiya maksimum 2 000 məhsul emal edir. Bu, real mağaza API-si deyil, ümumi feed adapteridir; mağazanın təqdim etdiyi sənədlərə əsasən sahələri uyğunlaşdırmaq lazım gələ bilər.
+                    </div>
+                    <?php if (is_array($integrationReport)): ?>
+                        <div style="margin-top:14px;font-size:13px;">Yeni: <strong><?= (int)$integrationReport['inserted'] ?></strong> · Yenilənən: <strong><?= (int)$integrationReport['updated'] ?></strong> · Buraxılan: <strong><?= (int)$integrationReport['skipped'] ?></strong></div>
+                        <?php if (!empty($integrationReport['errors'])): ?><ul style="font-size:12px;color:var(--red);padding-left:18px;"><?php foreach (array_slice($integrationReport['errors'],0,10) as $integrationError): ?><li><?= e($integrationError) ?></li><?php endforeach; ?></ul><?php endif; ?>
+                    <?php endif; ?>
+                </div>
+            </div>
+        <?php elseif ($tab === 'demo'): ?>
             <div class="card" style="max-width:850px;">
                 <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
                     <span class="badge" style="background:#f0ebff;color:#6844c6;">DEMO MODE</span>
