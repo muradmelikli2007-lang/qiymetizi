@@ -3056,6 +3056,9 @@ $flashes = pop_flashes();
                 </div>
                 <div style="font-size:12px;color:var(--muted);"><?= e($product['brand_name'] ?? '') ?> · <?= e($product['cat_name'] ?? '') ?></div>
                 <h1 style="margin:4px 0 10px;font-size:22px;line-height:1.25;"><?= e($product['title']) ?></h1>
+                <?php if (!empty($product['is_demo'])): ?>
+                    <div class="demo-notice" style="margin:0 0 14px;"><strong>DEMO</strong><span>Bu məhsul, qiymət və 14 günlük tarixçə təqdimat üçün simulyasiya olunub; real mağaza təklifi deyil.</span></div>
+                <?php endif; ?>
                 <?php if ($product['min_price'] !== null): ?>
                     <div style="margin-bottom:10px;">
                         <span style="font-size:12px;color:var(--muted);display:block;">Ən ucuz cari qiymət</span>
