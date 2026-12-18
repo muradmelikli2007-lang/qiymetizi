@@ -1440,7 +1440,7 @@ function auto_sync_catalog(PDO $pdo, string $slug, int $limit = 30, int $maxSeco
         }
         $report['found'] = count($urls);
         if (!$urls) {
-            $addErr('Sitemap-dən məhsul URL-i tapılmadı və ya sitemap oxunmadı.');
+            $addErr('Sitemap və açıq kateqoriya səhifələrindən məhsul URL-i tapılmadı; robots.txt və mağazanın cavabını yoxla.');
             return $report;
         }
         $insQ = $pdo->prepare("INSERT IGNORE INTO catalog_queue (store_slug, url, url_hash, status) VALUES (?, ?, ?, 'pending')");
