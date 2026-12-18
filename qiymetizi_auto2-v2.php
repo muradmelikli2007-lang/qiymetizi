@@ -1323,7 +1323,12 @@ function integration_import_feed(PDO $pdo, string $slug, string $token = ''): ar
     }
     $headers = ['Accept: application/json, application/xml, text/xml;q=0.9, */*;q=0.8'];
     $headerName = trim((string)($cfg['auth_header'] ?? 'Authorization'));
-    $prefix = (string)($cfg['auth_prefix'] ?? 'Bearer');
+    $prefix = trim(str_replace(["\r", "\n"], '', (string)($cfg['auth_prefix'] ?? 'Bearer')));
+    $token = trim(str_replace(["\r", "\n"], '', $token));
+    if (strlen($token) > 4096) {
+        $report['errors'][] = 'API token həddindən artıq uzundur.';
+        return $report;
+    }
     if ($token !== '') {
         if (!preg_match('/^[A-Za-z0-9-]{1,64}$/', $headerName)) {
             $report['errors'][] = 'Auth header adı düzgün deyil.';
