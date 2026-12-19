@@ -215,8 +215,17 @@ function detect_brand_name(string $title): string
 function detect_category_slug(string $title): array
 {
     $low = mb_strtolower($title, 'UTF-8');
-    if (preg_match('/(airpods|buds|qulaql|headphone|wh-1000|wf-1000|freebuds|earbuds)/u', $low)) {
-        return ['qulaqliqlar', 'Qulaqlıqlar', 'headphones'];
+    if (preg_match('/(airpods|buds|qulaql|headphone|wh-1000|wf-1000|freebuds|earbuds|speaker|dinamik|soundbar|bluetooth kolonka)/u', $low)) {
+        return ['audio', 'Audio & Dinamiklər', 'headphones'];
+    }
+    if (preg_match('/(apple watch|galaxy watch|smart watch|smartwatch|mi band|fitbit|agilli saat|ağıllı saat)/u', $low)) {
+        return ['smart-saatlar', 'Smart saatlar', 'watch'];
+    }
+    if (preg_match('/(televizor|tv |smart tv|oled tv|qled|uhd tv|led tv)/u', $low)) {
+        return ['televizorlar', 'Televizorlar', 'tv'];
+    }
+    if (preg_match('/(soyuducu|paltaryuyan|qabyuyan|kondisioner|mikrodalga|tozsoran|fen |blender|qəhvə aparatı)/u', $low)) {
+        return ['meiset-texnikasi', 'Məişət texnikası', 'appliance'];
     }
     if (preg_match('/(powerbank|power bank|powercore|bipow|charger|adapter|kabel|magsafe)/u', $low)) {
         return ['powerbank-aksesuar', 'Powerbank & Aksesuar', 'battery'];
@@ -224,8 +233,8 @@ function detect_category_slug(string $title): array
     if (preg_match('/(macbook|noutbuk|laptop|ideapad|thinkpad|pavilion|victus|zenbook|vivobook|legion|rog)/u', $low)) {
         return ['noutbuklar', 'Noutbuklar', 'laptop'];
     }
-    if (preg_match('/(ipad|tab |planşet|planset|watch|saat|band )/u', $low)) {
-        return ['planset-saat', 'Planşet & Saat', 'watch'];
+    if (preg_match('/(ipad|tab |planşet|planset|tablet)/u', $low)) {
+        return ['plansetler', 'Planşetlər', 'tablet'];
     }
     if (preg_match('/(iphone|galaxy s|galaxy a|galaxy z|redmi|poco|xiaomi|pixel|honor|oneplus|nothing|smartfon|telefon)/u', $low)) {
         return ['smartfonlar', 'Smartfonlar', 'phone'];
@@ -309,6 +318,13 @@ function icon_svg(string $name, int $size = 18): string
         'battery'    => "<svg $s><rect x='2' y='7' width='18' height='10' rx='2'/><line x1='22' y1='11' x2='22' y2='13'/><path d='M10 9l-2 3h4l-2 3'/></svg>",
         'laptop'     => "<svg $s><rect x='3' y='4' width='18' height='12' rx='2'/><line x1='2' y1='20' x2='22' y2='20'/></svg>",
         'watch'      => "<svg $s><rect x='6' y='6' width='12' height='12' rx='3'/><path d='M9 6V2h6v4M9 18v4h6v-4'/></svg>",
+        'tv'         => "<svg $s><rect x='3' y='5' width='18' height='13' rx='2'/><path d='M8 22h8M12 18v4M8 2l4 3 4-3'/></svg>",
+        'tablet'     => "<svg $s><rect x='5' y='2' width='14' height='20' rx='2'/><circle cx='12' cy='18' r='.7'/></svg>",
+        'appliance'  => "<svg $s><rect x='5' y='2' width='14' height='20' rx='2'/><path d='M5 8h14M9 5h.01M13 5h.01M9 13h6v5H9z'/></svg>",
+        'store'      => "<svg $s><path d='M3 10h18l-1.5-6h-15z'/><path d='M5 10v10h14V10M9 20v-6h6v6M3 10a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0'/></svg>",
+        'box'        => "<svg $s><path d='m12 3 9 5-9 5-9-5 9-5z'/><path d='M3 8v9l9 5 9-5V8M12 13v9'/></svg>",
+        'tag'        => "<svg $s><path d='M20 13 11 22 2 13V4h9z'/><circle cx='7' cy='9' r='1'/></svg>",
+        'chart'      => "<svg $s><path d='M3 3v18h18'/><path d='m7 14 4-4 3 3 6-7'/></svg>",
         'search'     => "<svg $s><circle cx='11' cy='11' r='7'/><line x1='21' y1='21' x2='16.65' y2='16.65'/></svg>",
         'shield'     => "<svg $s><path d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/><path d='M9 12l2 2 4-4'/></svg>",
         'alert'      => "<svg $s><path d='M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z'/><line x1='12' y1='9' x2='12' y2='13'/><line x1='12' y1='17' x2='12.01' y2='17'/></svg>",
@@ -334,6 +350,9 @@ function placeholder_data_uri(string $categoryIcon, string $title): string
         'battery'    => '<rect x="134" y="94" width="48" height="28" rx="5" fill="none" stroke="#d97706" stroke-width="2.5"/><rect x="184" y="103" width="5" height="10" rx="2" fill="#d97706"/><path d="M160 99l-7 10h8l-5 9" fill="none" stroke="#d97706" stroke-width="2.2" stroke-linejoin="round"/>',
         'laptop'     => '<rect x="134" y="89" width="52" height="33" rx="3" fill="none" stroke="#7c3aed" stroke-width="2.5"/><line x1="125" y1="127" x2="195" y2="127" stroke="#7c3aed" stroke-width="3" stroke-linecap="round"/>',
         'watch'      => '<rect x="144" y="90" width="32" height="36" rx="8" fill="none" stroke="#087f5b" stroke-width="2.5"/><path d="M150 90l2-12h16l2 12M150 126l2 12h16l2-12" fill="none" stroke="#087f5b" stroke-width="2"/>',
+        'tv'         => '<rect x="128" y="86" width="64" height="43" rx="4" fill="none" stroke="#087f5b" stroke-width="2.5"/><path d="M150 137h20M160 129v8" stroke="#087f5b" stroke-width="2.5"/>',
+        'tablet'     => '<rect x="143" y="78" width="34" height="58" rx="5" fill="none" stroke="#087f5b" stroke-width="2.5"/>',
+        'appliance'  => '<rect x="137" y="78" width="46" height="62" rx="5" fill="none" stroke="#087f5b" stroke-width="2.5"/><path d="M137 94h46M148 86h3M158 86h3" stroke="#087f5b" stroke-width="2"/>',
         default      => '<rect x="140" y="88" width="40" height="40" rx="8" fill="none" stroke="#68758b" stroke-width="2.5"/>',
     };
     $svg .= $glyph
@@ -698,6 +717,66 @@ function seed_demo_data(PDO $pdo): void
                 ['kontakt', 'KT-MBA-M3-16', 2399.00, 2799.00, 'fake', 2409.00],
                 ['irshad', 'IR-MBA-M3-16', 2299.00, 2549.00, 'real', 2499.00],
                 ['bakuelectronics', 'BE-MBA-M3-16', 2349.00, null, 'stable', 2359.00],
+            ],
+        ],
+        [
+            'title' => 'Samsung Galaxy Watch7 44mm',
+            'brand' => 'Samsung',
+            'cat' => ['smart-saatlar', 'Smart saatlar', 'watch'],
+            'specs' => ['Ekran' => '1.5" AMOLED', 'GPS' => 'Daxili GPS', 'Suya davamlılıq' => '5 ATM'],
+            'desc' => 'Demo məhsul — smart saat kateqoriyası.',
+            'offers' => [
+                ['kontakt', 'KT-WATCH7-44', 499.00, 579.00, 'real', 559.00],
+                ['irshad', 'IR-WATCH7-44', 519.00, null, 'stable', 525.00],
+                ['bakuelectronics', 'BE-WATCH7-44', 489.00, 549.00, 'fake', 489.00],
+            ],
+        ],
+        [
+            'title' => 'Sony WH-1000XM5 Wireless Headphones',
+            'brand' => 'Sony',
+            'cat' => ['audio', 'Audio & Dinamiklər', 'headphones'],
+            'specs' => ['Tip' => 'Over-ear', 'ANC' => 'Aktiv səs-küy ləğvi', 'Batareya' => '30 saat'],
+            'desc' => 'Demo məhsul — audio kateqoriyası.',
+            'offers' => [
+                ['kontakt', 'KT-SONY-XM5', 699.00, 799.00, 'real', 779.00],
+                ['irshad', 'IR-SONY-XM5', 729.00, null, 'stable', 735.00],
+                ['bakuelectronics', 'BE-SONY-XM5', 679.00, 749.00, 'fake', 679.00],
+            ],
+        ],
+        [
+            'title' => 'Samsung 55 inch QLED Smart TV',
+            'brand' => 'Samsung',
+            'cat' => ['televizorlar', 'Televizorlar', 'tv'],
+            'specs' => ['Ekran' => '55" QLED 4K', 'Yenilənmə' => '120Hz', 'Smart TV' => 'Tizen'],
+            'desc' => 'Demo məhsul — televizor kateqoriyası.',
+            'offers' => [
+                ['kontakt', 'KT-SAM-QLED55', 1799.00, 1999.00, 'real', 1959.00],
+                ['irshad', 'IR-SAM-QLED55', 1849.00, null, 'stable', 1859.00],
+                ['bakuelectronics', 'BE-SAM-QLED55', 1749.00, 1899.00, 'fake', 1749.00],
+            ],
+        ],
+        [
+            'title' => 'LG 9kg Front Load Washing Machine',
+            'brand' => 'LG',
+            'cat' => ['meiset-texnikasi', 'Məişət texnikası', 'appliance'],
+            'specs' => ['Tutum' => '9 kq', 'Enerji sinfi' => 'A', 'Proqramlar' => '14'],
+            'desc' => 'Demo məhsul — məişət texnikası kateqoriyası.',
+            'offers' => [
+                ['kontakt', 'KT-LG-WM9', 1299.00, 1499.00, 'real', 1459.00],
+                ['irshad', 'IR-LG-WM9', 1349.00, null, 'stable', 1359.00],
+                ['bakuelectronics', 'BE-LG-WM9', 1249.00, 1399.00, 'fake', 1249.00],
+            ],
+        ],
+        [
+            'title' => 'Apple iPad Air 11 M3 128GB',
+            'brand' => 'Apple',
+            'cat' => ['plansetler', 'Planşetlər', 'tablet'],
+            'specs' => ['Ekran' => '11" Liquid Retina', 'Çip' => 'Apple M3', 'Yaddaş' => '128 GB'],
+            'desc' => 'Demo məhsul — planşet kateqoriyası.',
+            'offers' => [
+                ['kontakt', 'KT-IPADAIR-M3', 1599.00, 1799.00, 'real', 1759.00],
+                ['irshad', 'IR-IPADAIR-M3', 1649.00, null, 'stable', 1659.00],
+                ['bakuelectronics', 'BE-IPADAIR-M3', 1549.00, 1699.00, 'fake', 1549.00],
             ],
         ],
     ];
@@ -2584,7 +2663,9 @@ $flashes = pop_flashes();
             display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 28px;
         }
         .stats-row-3 { grid-template-columns: repeat(3, 1fr); }
-        .stat-box { padding: 20px 22px; position: relative; overflow: hidden; }
+        .stat-icon { display:flex; align-items:center; justify-content:center; width:38px; height:38px; margin-bottom:10px; border-radius:11px; color:var(--green); background:var(--surface-2); }
+    .stat-icon svg { display:block; }
+    .stat-box { padding: 20px 22px; position: relative; overflow: hidden; }
         .stat-box:after {
             content: ""; position: absolute; width: 78px; height: 78px; border-radius: 50%;
             right: -25px; top: -30px; background: rgba(8,127,91,.055);
@@ -2844,18 +2925,22 @@ $flashes = pop_flashes();
 
     <div class="stats-row">
         <div class="stat-box">
+            <div class="stat-icon"><?= icon_svg('box', 22) ?></div>
             <div class="k">İzlənən məhsullar</div>
             <div class="v num"><?= $statTotalProducts ?></div>
         </div>
         <div class="stat-box">
+            <div class="stat-icon"><?= icon_svg('store', 22) ?></div>
             <div class="k">Aktiv mağaza təklifi</div>
             <div class="v num"><?= $statTotalOffers ?></div>
         </div>
         <div class="stat-box green">
+            <div class="stat-icon"><?= icon_svg('tag', 22) ?></div>
             <div class="k">Real endirimlər</div>
             <div class="v num"><?= $statRealCount ?></div>
         </div>
         <div class="stat-box red">
+            <div class="stat-icon"><?= icon_svg('chart', 22) ?></div>
             <div class="k">Saxta / şübhəli etiket</div>
             <div class="v num"><?= $statFakeCount ?></div>
         </div>
@@ -3793,7 +3878,11 @@ bakuelectronics,BE-IP17-256,Apple iPhone 17 256GB,2299.00,,https://www.bakuelect
                                 <option value="qulaqliqlar">Qulaqlıqlar</option>
                                 <option value="powerbank-aksesuar">Powerbank & Aksesuar</option>
                                 <option value="noutbuklar">Noutbuklar</option>
-                                <option value="planset-saat">Planşet & Saat</option>
+                                <option value="plansetler">Planşetlər</option>
+                                <option value="smart-saatlar">Smart saatlar</option>
+                                <option value="audio">Audio & Dinamiklər</option>
+                                <option value="televizorlar">Televizorlar</option>
+                                <option value="meiset-texnikasi">Məişət texnikası</option>
                                 <option value="diger">Digər</option>
                             </select>
                         </div>
