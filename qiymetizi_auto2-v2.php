@@ -334,7 +334,7 @@ function icon_svg(string $name, int $size = 18): string
         'download'   => "<svg $s><path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/><polyline points='7 10 12 15 17 10'/><line x1='12' y1='15' x2='12' y2='3'/></svg>",
         'bell'       => "<svg $s><path d='M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9'/><path d='M13.73 21a2 2 0 0 1-3.46 0'/></svg>",
         'bolt'       => "<svg $s><polygon points='13 2 3 14 12 14 11 22 21 10 12 10 13 2'/></svg>",
-        default      => "<svg $s><rect x='4' y='4' width='16' height='16' rx='3'/><circle cx='12' cy='12' r='3'/></svg>",
+        default      => "<svg $s><path d='m12 3 9 5-9 5-9-5 9-5z'/><path d='M3 8v9l9 5 9-5V8M12 13v9'/></svg>",
     };
 }
 
